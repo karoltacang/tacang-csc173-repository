@@ -1,1 +1,60 @@
-\venv
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+build/
+dist/
+
+
+# Virtual environment
+.venv/
+venv/
+env/
+
+
+# Jupyter Notebook
+.ipynb_checkpoints/
+**/.ipynb_checkpoints/
+
+
+# Raw and processed datasets
+datasets/raw/
+datasets/processed/
+datasets/processed_archive_*/
+datasets/webcam/
+
+# Dataset archives
+*.zip
+*.tar
+*.tar.gz
+
+
+# Model weights and checkpoints
+models/*.pth
+models/*.pt
+models/*.onnx
+models/*.task
+models/*.safetensors
+
+
+# Cache and temporary files
+.cache/
+*.tmp
+*.temp
+*.log
+*.sqlite-wal
+*.sqlite-shm
+
+
+# Environment variables and credentials
+.env
+.env.*
+!.env.example
+
+
+# IDE
+.vscode/
+.idea/
