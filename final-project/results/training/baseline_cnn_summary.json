@@ -1,0 +1,44 @@
+{
+  "config": {
+    "model": "baseline_cnn",
+    "architecture_version": 1,
+    "dataset_hash": "d4311c5480b346dd1e8c7e471fd2b7a07220f0f02a266ace9da76a1d0922e405",
+    "classes": {
+      "fist": 0,
+      "like": 1,
+      "no_gesture": 2,
+      "one": 3,
+      "palm": 4,
+      "peace": 5
+    },
+    "image_size": 224,
+    "mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "std": [
+      0.229,
+      0.224,
+      0.225
+    ],
+    "seed": 42,
+    "batch_size": 32,
+    "epochs": 15,
+    "lr": 0.001,
+    "weight_decay": 0.0001,
+    "device": "cuda",
+    "amp": true,
+    "workers": 0,
+    "augmentation": "flip_affine12_translate08_scale09_11_jitter20_v1",
+    "pretrained": null,
+    "torch_version": "2.15.0+cu132",
+    "torchvision_version": "0.29.2+cu132"
+  },
+  "best_epoch": 13,
+  "best_val_macro_f1": 0.5986507844866124,
+  "parameters": 110758,
+  "trainable_parameters": 110758,
+  "completed_epochs": 15,
+  "training_seconds": 543.3754175999893
+}
