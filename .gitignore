@@ -17,27 +17,28 @@ env/
 
 # Jupyter Notebook
 .ipynb_checkpoints/
-**/.ipynb_checkpoints/
 
 
 # Raw and processed datasets
-datasets/raw/
-datasets/processed/
-datasets/processed_archive_*/
-datasets/webcam/
+/final-project/datasets/raw/
+/final-project/datasets/processed/
+/final-project/datasets/processed_archive_*/
+/final-project/datasets/webcam/
+
 
 # Dataset archives
 *.zip
 *.tar
 *.tar.gz
+*.7z
 
 
 # Model weights and checkpoints
-models/*.pth
-models/*.pt
-models/*.onnx
-models/*.task
-models/*.safetensors
+/final-project/models/*.pth
+/final-project/models/*.pt
+/final-project/models/*.onnx
+/final-project/models/*.task
+/final-project/models/*.safetensors
 
 
 # Cache and temporary files
