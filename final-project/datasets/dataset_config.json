@@ -1,0 +1,24 @@
+{
+  "source": "cj-mills/hagrid-sample-120k-384p",
+  "revision": "unknown",
+  "input_format": "json",
+  "raw": "C:\\Users\\STRIX\\Documents\\Obsidian Vault\\COLLEGE\\INTELLIGENT SYSTEMS\\tacang-csc173-repository\\final-project\\datasets\\raw\\hagrid-sample-120k-384p",
+  "size": 224,
+  "pad": 0.15,
+  "min_box": 24,
+  "seed": 42,
+  "classes": [
+    "fist",
+    "like",
+    "no_gesture",
+    "one",
+    "palm",
+    "peace"
+  ],
+  "target": 1500,
+  "split_targets": {
+    "train": 1050,
+    "val": 225,
+    "test": 225
+  }
+}
