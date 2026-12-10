@@ -40,6 +40,15 @@ env/
 /final-project/models/*.task
 /final-project/models/*.safetensors
 
+# Hyperparameter tuning checkpoints
+/final-project/models/tuning/
+
+# Final trained models
+!/final-project/models/baseline_cnn.pth
+!/final-project/models/baseline_cnn_tuned.pth
+!/final-project/models/mobilenet.pth
+!/final-project/models/mobilenet_scratch.pth
+
 
 # Cache and temporary files
 .cache/
