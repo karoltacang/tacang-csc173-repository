@@ -3,12 +3,12 @@
     "trial": "lr0.001_bs64",
     "lr": 0.001,
     "batch_size": 64,
-    "epochs": 30,
-    "best_epoch": 29,
-    "val_macro_f1": 0.7042014906143504,
-    "val_accuracy": 0.7088888888888889,
-    "val_loss": 0.7173188386140046,
-    "training_minutes": 17.267290863333375
+    "epochs": 50,
+    "best_epoch": 45,
+    "val_macro_f1": 0.7298980729605574,
+    "val_accuracy": 0.7281481481481481,
+    "val_loss": 0.6925878454137732,
+    "training_minutes": 28.564554658333297
   },
   "config": {
     "dataset_hash": "d4311c5480b346dd1e8c7e471fd2b7a07220f0f02a266ace9da76a1d0922e405",
@@ -45,6 +45,6 @@
     "torch_version": "2.15.0+cu132",
     "torchvision_version": "0.29.2+cu132"
   },
-  "completed_budget_results": 18,
+  "completed_budget_results": 19,
   "failed_trials": []
 }
