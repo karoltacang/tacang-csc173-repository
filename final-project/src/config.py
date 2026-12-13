@@ -50,6 +50,10 @@ NO_HAND_GRACE_FRAMES = 3      # frames without a hand before actions are suspend
 CURSOR_MARGIN = 0.12
 CURSOR_SMOOTHING = 0.35       # exponential moving average weight of the new point
 
+# Camera feed shown behind the sandbox (0 = off). B cycles through the levels.
+CAMERA_ALPHA_LEVELS = [0.0, 0.25, 0.5]
+CAMERA_ALPHA = 0.25
+
 # Window and physics.
 SCREEN_W, SCREEN_H = 1280, 720
 FPS = 60

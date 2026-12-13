@@ -33,6 +33,7 @@ class GestureFrame:
     cursor: tuple[float, float] | None = None  # normalized 0..1 screen position
     landmarks: list | None = None            # normalized (x, y) for drawing
     preview: np.ndarray | None = None        # small mirrored RGB frame
+    background: np.ndarray | None = None     # full mirrored RGB frame for the backdrop
     crop: np.ndarray | None = None           # 224x224 crop fed to the CNN
     detect_ms: float = 0.0
     classify_ms: float = 0.0
@@ -152,6 +153,7 @@ class GestureEngine(threading.Thread):
 
         scale = self.preview_width / W
         out.preview = cv2.resize(frame, (self.preview_width, int(H * scale)))
+        out.background = frame
         return out
 
     def run(self):

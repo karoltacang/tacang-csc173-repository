@@ -71,6 +71,7 @@ class App:
         self.stable = config.NEUTRAL
         self.active_launcher = None
         self.pending_marker = ''
+        self.camera_alpha = args.camera_alpha
 
         if args.no_camera:
             self.source = KeyboardSource()
@@ -170,6 +171,11 @@ class App:
                     self.stabilizer.enabled = self.controller.enabled = on
                     self.stabilizer.reset()
                     self.say(f'Stabilization {"ON" if on else "OFF"}')
+                elif event.key == pygame.K_b:
+                    levels = config.CAMERA_ALPHA_LEVELS
+                    nxt = next((a for a in levels if a > self.camera_alpha + 1e-6), levels[0])
+                    self.camera_alpha = nxt
+                    self.say(f'Camera backdrop {int(nxt * 100)}%' if nxt else 'Camera backdrop off')
                 elif event.key == pygame.K_m:
                     self.pending_marker = 'mark'
                     self.say('Marker logged', 0.6)
@@ -211,7 +217,7 @@ class App:
 
     def draw(self, frame, cursor):
         r = self.renderer
-        r.draw_world(self.world)
+        r.draw_world(self.world, frame, self.camera_alpha)
         r.draw_cursor(cursor, self.stable, self.world.grabbed is not None)
         r.draw_preview(frame)
         y0 = 10 + (frame.preview.shape[0] + 8 if frame.preview is not None else 0)
@@ -228,7 +234,7 @@ class App:
         ]
         if self.world.paused:
             lines.append(('PAUSED', WARN))
-        r.draw_hud(lines, (10, y0))
+        r.draw_hud(lines, (10, y0), panel_height=16 * len(config.CLASSES) + 6)
         r.draw_probs(frame.probs, (10, y0 + 20 * len(lines) + 6))
         r.draw_buttons(self.mode)
         if self.show_help:
@@ -244,6 +250,8 @@ def parse_args():
     p.add_argument('--no-camera', action='store_true', help='keyboard and mouse fallback')
     p.add_argument('--threshold', type=float, default=config.CONFIDENCE_THRESHOLD)
     p.add_argument('--no-stabilize', action='store_true', help='start with raw per-frame predictions')
+    p.add_argument('--camera-alpha', type=float, default=config.CAMERA_ALPHA,
+                   help='opacity of the camera feed behind the sandbox, 0 to 1 (B cycles it)')
     p.add_argument('--participant', default='', help='anonymous ID added to the log file name')
     p.add_argument('--no-log', action='store_true')
     return p.parse_args()

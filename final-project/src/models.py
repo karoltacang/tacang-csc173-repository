@@ -1,4 +1,4 @@
-"""Gesture classifier architectures and checkpoint loading (same as Notebook 02)."""
+"""Gesture classifier architectures and checkpoint loading"""
 import torch
 from torch import nn
 from torchvision import models
@@ -7,14 +7,14 @@ from . import config
 
 
 class BaselineCNN(nn.Module):
-    """Three-block CNN trained from scratch (Notebook 02 baseline)."""
+    """Three-block CNN trained from scratch"""
 
     def __init__(self, num_classes=6):
         super().__init__()
         blocks = []
         for cin, cout in [(3, 32), (32, 64), (64, 128)]:
             blocks.extend([nn.Conv2d(cin, cout, 3, padding=1, bias=False), nn.BatchNorm2d(cout),
-                           nn.ReLU(inplace=True), nn.MaxPool2d(2)])
+                nn.ReLU(inplace=True), nn.MaxPool2d(2)])
         self.features = nn.Sequential(*blocks, nn.AdaptiveAvgPool2d(1))
         self.classifier = nn.Sequential(nn.Flatten(), nn.Linear(128, 128), nn.ReLU(inplace=True),
                                         nn.Dropout(0.3), nn.Linear(128, num_classes))

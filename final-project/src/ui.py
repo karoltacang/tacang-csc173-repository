@@ -6,7 +6,7 @@ import pygame
 import pymunk
 
 from . import config
-from .vision import HAND_CONNECTIONS
+from .vision import HAND_CONNECTIONS, map_cursor
 
 BG = (245, 243, 238)
 INK = (33, 37, 41)
@@ -26,13 +26,42 @@ class Renderer:
         self.small = pygame.font.SysFont('consolas,dejavusansmono,monospace', 13)
         self.big = pygame.font.SysFont('arial,dejavusans,sans', 26, bold=True)
         w = screen.get_width()
+        self._backdrop_ts = None
+        self._backdrop = None
         self.buttons = {mode: pygame.Rect(w - 3 * 118 - 10 + i * 118, 10, 110, 34)
                         for i, mode in enumerate(config.MODES)}
 
     # World ---------------------------------------------------------------------
-    def draw_world(self, world):
+    def draw_backdrop(self, frame, alpha):
+        """Draw the mirrored camera feed behind the world, semi-transparent.
+
+        Only the central region that the cursor uses (config.CURSOR_MARGIN) is
+        shown, stretched to the window, so the hand in the image lines up with
+        the cursor.
+        """
+        if alpha <= 0 or frame is None or frame.background is None:
+            return
+        if frame.timestamp != self._backdrop_ts:      # rescale once per camera frame
+            img = frame.background
+            h, w = img.shape[:2]
+            m = config.CURSOR_MARGIN
+            crop = img[int(m * h):int((1 - m) * h), int(m * w):int((1 - m) * w)]
+            surf = pygame.surfarray.make_surface(np.ascontiguousarray(crop.swapaxes(0, 1)))
+            self._backdrop = pygame.transform.smoothscale(surf, self.screen.get_size())
+            self._backdrop_ts = frame.timestamp
+        self._backdrop.set_alpha(int(255 * alpha))
+        self.screen.blit(self._backdrop, (0, 0))
+        # Faint hand skeleton in screen coordinates.
+        if frame.landmarks:
+            W, H = self.screen.get_size()
+            pts = [(x * W, y * H) for x, y in (map_cursor(px, py) for px, py in frame.landmarks)]
+            for a, b in HAND_CONNECTIONS:
+                pygame.draw.line(self.screen, GOOD, pts[a], pts[b], 2)
+
+    def draw_world(self, world, frame=None, camera_alpha=0.0):
         s = self.screen
         s.fill(BG)
+        self.draw_backdrop(frame, camera_alpha)
         pygame.draw.rect(s, (200, 196, 186), (0, world.height - 20, world.width, 20))
         for shape, color in world.colors.items():
             outline = 3 if shape is world.selected else 0
@@ -114,8 +143,11 @@ class Renderer:
                 pygame.draw.circle(self.screen, WARN, p, 2)
         pygame.draw.rect(self.screen, INK, (*topleft, w, h), 1)
 
-    def draw_hud(self, lines, topleft):
+    def draw_hud(self, lines, topleft, panel_height=0):
         x, y = topleft
+        panel = pygame.Surface((330, 20 * len(lines) + panel_height + 8), pygame.SRCALPHA)
+        panel.fill((255, 255, 255, 190))
+        self.screen.blit(panel, (x - 6, y - 4))
         for text, color in lines:
             self.screen.blit(self.font.render(text, True, color), (x, y))
             y += 20
@@ -135,7 +167,8 @@ class Renderer:
         for gesture, action in config.ACTIONS[mode].items():
             lines.append(f'{gesture:>6} : {action.replace("_", " ")}')
         lines += ['', '1/2/3 or buttons: mode', 'C: clear   Space: pause',
-                  'S: stabilization on/off', 'M: mark task event (log)', 'H: hide help   Esc: quit']
+                  'S: stabilization on/off', 'B: camera backdrop', 'M: mark task event (log)',
+                  'H: hide help   Esc: quit']
         w = 270
         x = self.screen.get_width() - w - 10
         y = 56
