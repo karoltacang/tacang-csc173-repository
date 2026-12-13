@@ -6,6 +6,7 @@ import pygame
 import pymunk
 
 from . import config
+from .physics import BALL_RADIUS, BLOCK_SIZE, PLATFORM_LENGTH, RAMP_SIZE
 from .vision import HAND_CONNECTIONS, map_cursor
 
 BG = (245, 243, 238)
@@ -30,6 +31,10 @@ class Renderer:
         self._backdrop = None
         self.buttons = {mode: pygame.Rect(w - 3 * 118 - 10 + i * 118, 10, 110, 34)
                         for i, mode in enumerate(config.MODES)}
+        # Add toggle, shown in Build mode under the Build button.
+        self.buttons['Add'] = pygame.Rect(w - 3 * 118 - 10, 50, 110, 34)
+        self.buttons['Clear'] = pygame.Rect(w - 2 * 118 - 10, 50, 110, 34)
+        self.buttons['Delete'] = pygame.Rect(w - 1 * 118 - 10, 50, 110, 34)
 
     # World ---------------------------------------------------------------------
     def draw_backdrop(self, frame, alpha):
@@ -115,18 +120,55 @@ class Renderer:
         label = self.small.render(GESTURE_ICONS.get(gesture, gesture), True, color)
         self.screen.blit(label, (pos[0] + 18, pos[1] - 8))
 
-    def draw_buttons(self, mode):
-        for name, rect in self.buttons.items():
-            active = name == mode
-            pygame.draw.rect(self.screen, ACCENT if active else (225, 225, 228), rect, border_radius=6)
-            text = self.font.render(name, True, (255, 255, 255) if active else INK)
-            self.screen.blit(text, text.get_rect(center=rect.center))
+    def visible_buttons(self, mode):
+        return [n for n in self.buttons if n not in ('Add', 'Delete') or mode == 'Build']
 
-    def button_at(self, pos):
-        for name, rect in self.buttons.items():
-            if rect.collidepoint(pos):
+    def draw_buttons(self, mode, add_on=False, dwell=None):
+        for name in self.visible_buttons(mode):
+            rect = self.buttons[name]
+            if name == 'Add':
+                active, label = add_on, f'Add: {"ON" if add_on else "OFF"}'
+                fill = GOOD if add_on else (225, 225, 228)
+            else:
+                active, label = name == mode, name
+                fill = ACCENT if active else (225, 225, 228)
+            pygame.draw.rect(self.screen, fill, rect, border_radius=6)
+            text = self.font.render(label, True, (255, 255, 255) if active else INK)
+            self.screen.blit(text, text.get_rect(center=rect.center))
+            if dwell and dwell[0] == name and dwell[1] > 0:
+                # Progress bar while the hand rests on the button.
+                pygame.draw.rect(self.screen, WARN, (rect.x, rect.bottom - 4, rect.w * dwell[1], 4))
+
+    def button_at(self, pos, mode):
+        for name in self.visible_buttons(mode):
+            if self.buttons[name].collidepoint(pos):
                 return name
         return None
+
+    def draw_ghost(self, kind, pos, color=None):
+        """Semi-transparent preview of an object that follows the hand."""
+        color = color or ((150, 150, 160) if kind in ('ramp', 'platform') else ACCENT)
+        layer = pygame.Surface(self.screen.get_size(), pygame.SRCALPHA)
+        fill, edge = (*color, 120), (*INK, 200)
+        x, y = pos
+        if kind == 'ball':
+            pygame.draw.circle(layer, fill, pos, BALL_RADIUS)
+            pygame.draw.circle(layer, edge, pos, BALL_RADIUS, 2)
+        elif kind == 'block':
+            r = pygame.Rect(0, 0, *BLOCK_SIZE)
+            r.center = pos
+            pygame.draw.rect(layer, fill, r)
+            pygame.draw.rect(layer, edge, r, 2)
+        elif kind == 'ramp':
+            w, h = RAMP_SIZE
+            pts = [(x - w / 2, y + h / 2), (x + w / 2, y + h / 2), (x + w / 2, y - h / 2)]
+            pygame.draw.polygon(layer, fill, pts)
+            pygame.draw.polygon(layer, edge, pts, 2)
+        elif kind == 'platform':
+            pygame.draw.line(layer, fill, (x - PLATFORM_LENGTH / 2, y), (x + PLATFORM_LENGTH / 2, y), 16)
+        self.screen.blit(layer, (0, 0))
+        hint = self.small.render('relax hand to place', True, INK)
+        self.screen.blit(hint, (x - hint.get_width() / 2, y + 40))
 
     def draw_preview(self, frame, topleft=(10, 10)):
         if frame is None or frame.preview is None:
@@ -145,6 +187,7 @@ class Renderer:
 
     def draw_hud(self, lines, topleft, panel_height=0):
         x, y = topleft
+
         panel = pygame.Surface((330, 20 * len(lines) + panel_height + 8), pygame.SRCALPHA)
         panel.fill((255, 255, 255, 190))
         self.screen.blit(panel, (x - 6, y - 4))
@@ -162,16 +205,26 @@ class Renderer:
             pygame.draw.rect(self.screen, ACCENT, (x + 90, y + 3, (width - 90) * float(p), 10))
             y += 16
 
-    def draw_help(self, mode):
-        lines = [f'{mode} mode']
-        for gesture, action in config.ACTIONS[mode].items():
-            lines.append(f'{gesture:>6} : {action.replace("_", " ")}')
-        lines += ['', '1/2/3 or buttons: mode', 'C: clear   Space: pause',
+    def draw_help(self, mode, action_mode=None):
+        action_mode = action_mode or mode
+        title = {'Build': 'Build mode (Add ON)', 'Build-move': 'Build mode (Add OFF: move)'}.get(action_mode, f'{mode} mode')
+        lines = [title]
+        for gesture, action in config.ACTIONS[action_mode].items():
+            label = action.replace('_', ' ')
+            if action.startswith('create_'):
+                label = action[len('create_'):] + ' (relax to place)'
+            elif action == 'move':
+                label = 'pick up + move, open to drop'
+            lines.append(f'{gesture:>6} : {label}')
+        lines += ['', '1/2/3 or buttons: mode']
+        if mode == 'Build':
+            lines.append('T or Add button: toggle Add')
+        lines += ['Hover hand on a button 1 s = click', 'C: clear   Space: pause',
                   'S: stabilization on/off', 'B: camera backdrop', 'M: mark task event (log)',
                   'H: hide help   Esc: quit']
-        w = 270
+        w = 300
         x = self.screen.get_width() - w - 10
-        y = 56
+        y = 94
         panel = pygame.Surface((w, 20 * len(lines) + 12), pygame.SRCALPHA)
         panel.fill((255, 255, 255, 215))
         self.screen.blit(panel, (x, y))

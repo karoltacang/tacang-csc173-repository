@@ -43,7 +43,7 @@ MIN_TRACKING_CONFIDENCE = 0.5
 CONFIDENCE_THRESHOLD = 0.70   # below this the prediction counts as no_gesture
 SMOOTHING_WINDOW = 5          # frames of probabilities averaged
 HOLD_FRAMES = 4               # frames a gesture must persist to become stable
-ACTION_COOLDOWN_S = 2      # minimum time between two one-shot actions
+ACTION_COOLDOWN_S = 0.6       # minimum time between two one-shot actions
 NO_HAND_GRACE_FRAMES = 3      # frames without a hand before actions are suspended
 
 # Cursor mapping: the central part of the camera frame covers the whole screen.
@@ -64,13 +64,25 @@ CHARGE_TIME_S = 1.5           # time to reach full launcher power
 
 MODES = ['Build', 'Play', 'Launcher']
 
+# Seconds the hand cursor must rest on an on-screen button to press it.
+DWELL_S = 1.0
+
 # Gesture -> action for each mode (the context-aware controller).
+# Build mode has two sub-modes switched by the Add toggle:
+#   'Build'      (Add ON)  the gesture picks a shape; it follows the hand and
+#                          is placed when the gesture is released.
+#   'Build-move' (Add OFF) a fist picks up an existing object; releasing the
+#                          fist puts it down at the new position.
 ACTIONS = {
     'Build': {
         'fist': 'create_ball',
         'palm': 'create_block',
         'peace': 'create_ramp',
         'like': 'create_platform',
+        'one': 'cursor',
+    },
+    'Build-move': {
+        'fist': 'move',
         'one': 'cursor',
     },
     'Play': {

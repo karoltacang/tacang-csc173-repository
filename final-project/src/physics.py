@@ -10,6 +10,13 @@ DYNAMIC_COLORS = [(231, 111, 81), (244, 162, 97), (233, 196, 106), (42, 157, 143
                   (38, 70, 83), (131, 56, 236), (58, 134, 255)]
 STATIC_COLOR = (120, 120, 130)
 
+# Object sizes, shared with the renderer for placement previews.
+BALL_RADIUS = 22
+BLOCK_SIZE = (60, 60)
+RAMP_SIZE = (240, 120)
+PLATFORM_LENGTH = 260
+PICK_RADIUS = 30
+
 
 class Launcher:
     """A fixed cannon that aims at the cursor and fires balls."""
@@ -36,6 +43,8 @@ class World:
         self.space.gravity = config.GRAVITY
         self.space.iterations = 20
         self.colors = {}
+        self.kinds = {}          # shape -> 'ball' | 'block' | 'ramp' | 'platform' | 'projectile'
+        self.anchors = {}        # static shape -> centre position used when it was placed
         self.launchers = []
         self.selected = None
         self.paused = False
@@ -58,46 +67,92 @@ class World:
     def _color(self):
         return random.choice(DYNAMIC_COLORS)
 
-    def add_ball(self, pos, radius=22, mass=1.0):
+    def _register(self, shape, kind, color, count, anchor=None):
+        self.colors[shape] = color
+        self.kinds[shape] = kind
+        if anchor is not None:
+            self.anchors[shape] = tuple(anchor)
+        if count:
+            self.stats['created'] += 1
+        return shape
+
+    def add_ball(self, pos, radius=BALL_RADIUS, mass=1.0, color=None, count=True, kind='ball'):
         body = pymunk.Body(mass, pymunk.moment_for_circle(mass, 0, radius))
         body.position = pos
         shape = pymunk.Circle(body, radius)
         shape.friction, shape.elasticity = 0.7, 0.6
         self.space.add(body, shape)
-        self.colors[shape] = self._color()
-        self.stats['created'] += 1
-        return shape
+        return self._register(shape, kind, color or self._color(), count)
 
-    def add_block(self, pos, size=(60, 60), mass=2.0):
+    def add_block(self, pos, size=BLOCK_SIZE, mass=2.0, color=None, count=True):
         body = pymunk.Body(mass, pymunk.moment_for_box(mass, size))
         body.position = pos
         shape = pymunk.Poly.create_box(body, size)
         shape.friction, shape.elasticity = 0.8, 0.2
         self.space.add(body, shape)
-        self.colors[shape] = self._color()
-        self.stats['created'] += 1
-        return shape
+        return self._register(shape, 'block', color or self._color(), count)
 
-    def add_ramp(self, pos, width=240, height=120):
-        """Static right-angled ramp; the slope faces the left."""
+    def add_ramp(self, pos, size=RAMP_SIZE, color=None, count=True):
+        """Static right-angled ramp; high on the right, sloping down to the left."""
         x, y = pos
+        width, height = size
         verts = [(x - width / 2, y + height / 2), (x + width / 2, y + height / 2),
                  (x + width / 2, y - height / 2)]
         shape = pymunk.Poly(self.space.static_body, verts)
         shape.friction, shape.elasticity = 0.6, 0.2
         self.space.add(shape)
-        self.colors[shape] = STATIC_COLOR
-        self.stats['created'] += 1
-        return shape
+        return self._register(shape, 'ramp', color or STATIC_COLOR, count, anchor=pos)
 
-    def add_platform(self, pos, length=260):
+    def add_platform(self, pos, length=PLATFORM_LENGTH, color=None, count=True):
         x, y = pos
         shape = pymunk.Segment(self.space.static_body, (x - length / 2, y), (x + length / 2, y), 8)
         shape.friction, shape.elasticity = 0.9, 0.3
         self.space.add(shape)
-        self.colors[shape] = STATIC_COLOR
-        self.stats['created'] += 1
-        return shape
+        return self._register(shape, 'platform', color or STATIC_COLOR, count, anchor=pos)
+
+    def add(self, kind, pos, color=None, count=True):
+        """Create an object of the given kind at pos."""
+        return getattr(self, f'add_{kind}')(pos, color=color, count=count)
+
+    def _remove(self, shape):
+        if shape is self._grabbed:
+            self.release()
+        if shape is self.selected:
+            self.selected = None
+        self.space.remove(shape)
+        if shape.body is not self.space.static_body:
+            self.space.remove(shape.body)
+        self.colors.pop(shape, None)
+        self.kinds.pop(shape, None)
+        self.anchors.pop(shape, None)
+
+    # Build-mode move: lift an object out of the world and put it back elsewhere.
+    def pick_up(self, pos):
+        """Remove the object nearest pos (balls, blocks, ramps, platforms).
+
+        Returns a description that `put_down` uses to re-create it, or None.
+        """
+        info = self.space.point_query_nearest(pos, PICK_RADIUS, pymunk.ShapeFilter())
+        if info is None or info.shape not in self.kinds:
+            return None
+        shape = info.shape
+        kind = self.kinds[shape]
+        if kind == 'projectile':
+            kind = 'ball'
+        if shape.body is self.space.static_body:
+            centre = self.anchors[shape]
+        else:
+            centre = tuple(shape.body.position)
+        item = dict(kind=kind, color=self.colors[shape],
+                    offset=(centre[0] - pos[0], centre[1] - pos[1]),
+                    origin=centre)
+        self._remove(shape)
+        return item
+
+    def put_down(self, item, pos):
+        """Re-create a picked-up object at pos (keeping the grab offset)."""
+        x, y = pos[0] + item['offset'][0], pos[1] + item['offset'][1]
+        return self.add(item['kind'], (x, y), color=item['color'], count=False)
 
     def add_launcher(self, pos):
         launcher = Launcher(pos)
@@ -149,7 +204,7 @@ class World:
 
     def launch(self, launcher):
         power = config.LAUNCH_MIN_SPEED + launcher.charge * (config.LAUNCH_MAX_SPEED - config.LAUNCH_MIN_SPEED)
-        ball = self.add_ball(launcher.muzzle, radius=14, mass=0.6)
+        ball = self.add_ball(launcher.muzzle, radius=14, mass=0.6, kind='projectile')
         ball.body.velocity = pymunk.Vec2d(math.cos(launcher.angle), math.sin(launcher.angle)) * power
         launcher.charge = 0.0
         self.stats['launched'] += 1
@@ -167,6 +222,8 @@ class World:
             if shape.body is not self.space.static_body:
                 self.space.remove(shape.body)
             del self.colors[shape]
+        self.kinds.clear()
+        self.anchors.clear()
         self.launchers.clear()
         self.selected = None
 
@@ -183,5 +240,4 @@ class World:
                                                           or not -200 < body.position.x < self.width + 200):
                 if shape is self._grabbed:
                     self.release()
-                self.space.remove(shape, body)
-                del self.colors[shape]
+                self._remove(shape)

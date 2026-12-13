@@ -72,6 +72,11 @@ class App:
         self.active_launcher = None
         self.pending_marker = ''
         self.camera_alpha = args.camera_alpha
+        self.add_on = False        # Build mode: Add toggle (OFF = move objects)
+        self.placing = None        # new object following the hand (Add ON)
+        self.carrying = None       # existing object being moved (Add OFF)
+        self.last_cursor = None
+        self.hover_button, self.hover_start = None, 0.0
 
         if args.no_camera:
             self.source = KeyboardSource()
@@ -92,12 +97,79 @@ class App:
     def say(self, text, seconds=1.5):
         self.message, self.message_until = text, time.time() + seconds
 
+    @property
+    def action_mode(self):
+        """Key into config.ACTIONS; Build depends on the Add toggle."""
+        if self.mode == 'Build':
+            return 'Build' if self.add_on else 'Build-move'
+        return self.mode
+
     def set_mode(self, mode):
         if mode != self.mode:
+            self.finish_held(cancel_new=True)
             self.world.release()
             self.mode = mode
             self.controller.previous = config.NEUTRAL
             self.say(f'{mode} mode')
+
+    def toggle_add(self):
+        self.finish_held(cancel_new=True)
+        self.add_on = not self.add_on
+        self.controller.previous = config.NEUTRAL
+        self.say('Add ON: show a gesture, move, relax to place' if self.add_on
+                 else 'Add OFF: fist to pick up and move objects', 2.5)
+
+    def press_button(self, name):
+        if name == 'Add':
+            self.toggle_add()
+        elif name == 'Clear':
+            self.finish_held(cancel_new=True)
+            self.world.clear()
+            self.active_launcher = None
+            self.say('Cleared', 1.0)
+        elif name == 'Delete':
+            self.say('Carry an object here and open your hand to delete it', 2.0)
+        elif name in config.MODES:
+            self.set_mode(name)
+
+    # Held objects (Build mode) ---------------------------------------------------
+    def finish_held(self, cursor=None, cancel_new=False):
+        """Place or drop whatever is following the hand."""
+        pos = cursor or self.last_cursor
+        if self.placing is not None:
+            if pos is not None and not cancel_new:
+                self.world.add(self.placing['kind'], pos)
+            else:
+                self.say('Placement cancelled', 1.0)
+            self.placing = None
+        if self.carrying is not None and pos is not None \
+                and self.renderer.button_at(pos, self.mode) == 'Delete':
+            self.carrying = None
+            self.say('Deleted', 1.0)
+        if self.carrying is not None:
+            target = pos or (self.carrying['origin'][0] - self.carrying['offset'][0],
+                             self.carrying['origin'][1] - self.carrying['offset'][1])
+            self.world.put_down(self.carrying, target)
+            self.carrying = None
+
+    def update_held(self, frame, cursor):
+        held = self.placing or self.carrying
+        if held is None or self.stable == held['gesture']:
+            return
+        # The gesture was released: place at the hand (cancel new objects if the hand is gone).
+        self.finish_held(cursor, cancel_new=not frame.hand_present)
+
+    def update_dwell(self, cursor):
+        """Press an on-screen button by resting the hand cursor on it."""
+        name = self.renderer.button_at(cursor, self.mode) if cursor else None
+        if self.placing or self.carrying:
+            name = None
+        now = time.time()
+        if name != self.hover_button:
+            self.hover_button, self.hover_start = name, now
+        elif name and now - self.hover_start >= config.DWELL_S:
+            self.press_button(name)
+            self.hover_start = float('inf')   # no repeat until the hand leaves
 
     def cursor_px(self, frame):
         if not frame.hand_present or frame.cursor is None:
@@ -109,14 +181,9 @@ class App:
         w = self.world
         if cursor is None:
             return
-        if action == 'create_ball':
-            w.add_ball(cursor)
-        elif action == 'create_block':
-            w.add_block(cursor)
-        elif action == 'create_ramp':
-            w.add_ramp(cursor)
-        elif action == 'create_platform':
-            w.add_platform(cursor)
+        if action.startswith('create_'):
+            # The new object follows the hand until the gesture is released.
+            self.placing = dict(kind=action[len('create_'):], gesture=self.stable, offset=(0, 0), color=None)
         elif action == 'release':
             w.release()
         elif action == 'spawn_launcher':
@@ -136,7 +203,13 @@ class App:
         w = self.world
         if cursor is not None:
             w.move_grab_point(cursor)
-        if action == 'grab' and cursor is not None:
+        if action == 'move' and cursor is not None:
+            if self.carrying is None and self.placing is None:
+                item = w.pick_up(cursor)
+                if item is not None:
+                    item['gesture'] = self.stable
+                    self.carrying = item
+        elif action == 'grab' and cursor is not None:
             w.grab(cursor)
         elif action == 'select' and cursor is not None:
             w.select(cursor)
@@ -176,13 +249,15 @@ class App:
                     nxt = next((a for a in levels if a > self.camera_alpha + 1e-6), levels[0])
                     self.camera_alpha = nxt
                     self.say(f'Camera backdrop {int(nxt * 100)}%' if nxt else 'Camera backdrop off')
+                elif event.key == pygame.K_t and self.mode == 'Build':
+                    self.toggle_add()
                 elif event.key == pygame.K_m:
                     self.pending_marker = 'mark'
                     self.say('Marker logged', 0.6)
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                mode = self.renderer.button_at(event.pos)
-                if mode:
-                    self.set_mode(mode)
+                name = self.renderer.button_at(event.pos, self.mode)
+                if name:
+                    self.press_button(name)
         return True
 
     def run(self):
@@ -193,20 +268,25 @@ class App:
                 running = self.handle_events()
                 frame = self.source.latest()
                 cursor = self.cursor_px(frame)
+                if cursor is not None:
+                    self.last_cursor = cursor
 
                 if frame.timestamp != self.last_ts:   # new camera frame
                     self.last_ts = frame.timestamp
                     self.stable = self.stabilizer.update(frame.hand_present, frame.probs)
-                    fired, self.continuous = self.controller.update(self.mode, self.stable)
+                    self.update_held(frame, cursor)
+                    fired, self.continuous = self.controller.update(self.action_mode, self.stable)
                     for action in fired:
                         self.do_action(action, cursor)
                     if not frame.hand_present and self.stabilizer.stable == config.NEUTRAL:
-                        self.world.release()      # never keep holding a lost hand
+                        self.world.release()
                     if self.logger:
-                        self.logger.log(frame, self.mode, self.stable, fired, self.continuous,
+                        self.logger.log(frame, self.action_mode, self.stable, fired, self.continuous,
                                         self.clock.get_fps(), self.pending_marker)
                         self.pending_marker = ''
                 self.do_continuous(self.continuous, cursor, dt)
+                if not isinstance(self.source, KeyboardSource):
+                    self.update_dwell(cursor)
                 self.world.step(dt)
                 self.draw(frame, cursor)
         finally:
@@ -218,13 +298,16 @@ class App:
     def draw(self, frame, cursor):
         r = self.renderer
         r.draw_world(self.world, frame, self.camera_alpha)
-        r.draw_cursor(cursor, self.stable, self.world.grabbed is not None)
+        held = self.placing or self.carrying
+        if held is not None and cursor is not None:
+            r.draw_ghost(held['kind'], (cursor[0] + held['offset'][0], cursor[1] + held['offset'][1]),
+                         held.get('color'))
         r.draw_preview(frame)
         y0 = 10 + (frame.preview.shape[0] + 8 if frame.preview is not None else 0)
         stab = 'ON' if self.stabilizer.enabled else 'OFF'
         lines = [
             (f'Model: {self.source.model_name}', MUTED),
-            (f'Mode: {self.mode}', INK),
+            (f'Mode: {self.mode}' + (f'  (Add {"ON" if self.add_on else "OFF"})' if self.mode == 'Build' else ''), INK),
             (f'Raw: {frame.raw_label or "no hand"} ({frame.raw_conf:.2f})', MUTED),
             (f'Stable: {self.stable}', GOOD if self.stable != config.NEUTRAL else MUTED),
             (f'Stabilization: {stab}  thr {self.stabilizer.threshold:.2f}', INK),
@@ -236,9 +319,13 @@ class App:
             lines.append(('PAUSED', WARN))
         r.draw_hud(lines, (10, y0), panel_height=16 * len(config.CLASSES) + 6)
         r.draw_probs(frame.probs, (10, y0 + 20 * len(lines) + 6))
-        r.draw_buttons(self.mode)
+        dwell = None
+        if self.hover_button and self.hover_start != float('inf'):
+            dwell = (self.hover_button, min(1.0, (time.time() - self.hover_start) / config.DWELL_S))
+        r.draw_buttons(self.mode, self.add_on, dwell)
         if self.show_help:
-            r.draw_help(self.mode)
+            r.draw_help(self.mode, self.action_mode)
+        r.draw_cursor(cursor, self.stable, self.world.grabbed is not None or self.carrying is not None)
         r.flash(self.message, min(1.0, self.message_until - time.time()))
         pygame.display.flip()
 
