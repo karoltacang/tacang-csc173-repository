@@ -43,7 +43,7 @@ MIN_TRACKING_CONFIDENCE = 0.5
 CONFIDENCE_THRESHOLD = 0.70   # below this the prediction counts as no_gesture
 SMOOTHING_WINDOW = 5          # frames of probabilities averaged
 HOLD_FRAMES = 4               # frames a gesture must persist to become stable
-ACTION_COOLDOWN_S = 0.6       # minimum time between two one-shot actions
+ACTION_COOLDOWN_S = 2      # minimum time between two one-shot actions
 NO_HAND_GRACE_FRAMES = 3      # frames without a hand before actions are suspended
 
 # Cursor mapping: the central part of the camera frame covers the whole screen.
