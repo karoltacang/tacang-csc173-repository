@@ -1,0 +1,7 @@
+model_A,model_B,A right / B wrong,A wrong / B right,p_value
+Baseline CNN,Tuned CNN,54,254,3.6217396314500926e-32
+Baseline CNN,MobileNetV3-Small (scratch),16,528,8.058665543191458e-134
+Baseline CNN,MobileNetV3-Small (pretrained),2,580,2.1435648300504302e-170
+Tuned CNN,MobileNetV3-Small (scratch),22,334,9.062091078769533e-73
+Tuned CNN,MobileNetV3-Small (pretrained),3,381,4.790367755875125e-109
+MobileNetV3-Small (scratch),MobileNetV3-Small (pretrained),7,73,5.79510097338583e-15
