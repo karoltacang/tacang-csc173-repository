@@ -24,6 +24,7 @@ env/
 /final-project/datasets/processed/
 /final-project/datasets/processed_archive_*/
 /final-project/datasets/webcam/
+/final-project/datasets/app_logs/
 
 
 # Dataset archives
