@@ -92,13 +92,14 @@ class World:
         self.space.add(body, shape)
         return self._register(shape, 'block', color or self._color(), count)
 
-    def add_ramp(self, pos, size=RAMP_SIZE, color=None, count=True):
-        """Static right-angled ramp; high on the right, sloping down to the left."""
+    def add_ramp(self, pos, size=RAMP_SIZE, color=None, count=True, flip=False):
         x, y = pos
         width, height = size
+        tip = x - width / 2 if flip else x + width / 2
         verts = [(x - width / 2, y + height / 2), (x + width / 2, y + height / 2),
-                 (x + width / 2, y - height / 2)]
+                 (tip, y - height / 2)]
         shape = pymunk.Poly(self.space.static_body, verts)
+        shape.flipped = flip
         shape.friction, shape.elasticity = 0.6, 0.2
         self.space.add(shape)
         return self._register(shape, 'ramp', color or STATIC_COLOR, count, anchor=pos)
@@ -110,9 +111,9 @@ class World:
         self.space.add(shape)
         return self._register(shape, 'platform', color or STATIC_COLOR, count, anchor=pos)
 
-    def add(self, kind, pos, color=None, count=True):
+    def add(self, kind, pos, color=None, count=True, **extra):
         """Create an object of the given kind at pos."""
-        return getattr(self, f'add_{kind}')(pos, color=color, count=count)
+        return getattr(self, f'add_{kind}')(pos, color=color, count=count, **extra)
 
     def _remove(self, shape):
         if shape is self._grabbed:
@@ -145,14 +146,16 @@ class World:
             centre = tuple(shape.body.position)
         item = dict(kind=kind, color=self.colors[shape],
                     offset=(centre[0] - pos[0], centre[1] - pos[1]),
-                    origin=centre)
+                    origin=centre, 
+                    flip=getattr(shape, 'flipped', False))
         self._remove(shape)
         return item
 
     def put_down(self, item, pos):
         """Re-create a picked-up object at pos (keeping the grab offset)."""
         x, y = pos[0] + item['offset'][0], pos[1] + item['offset'][1]
-        return self.add(item['kind'], (x, y), color=item['color'], count=False)
+        extra = {'flip': item.get('flip', False)} if item['kind'] == 'ramp' else {}
+        return self.add(item['kind'], (x, y), color=item['color'], count=False, **extra)
 
     def add_launcher(self, pos):
         launcher = Launcher(pos)

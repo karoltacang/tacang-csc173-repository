@@ -77,6 +77,7 @@ class App:
         self.carrying = None       # existing object being moved (Add OFF)
         self.last_cursor = None
         self.hover_button, self.hover_start = None, 0.0
+        self.ramp_flip = True
 
         if args.no_camera:
             self.source = KeyboardSource()
@@ -138,7 +139,8 @@ class App:
         pos = cursor or self.last_cursor
         if self.placing is not None:
             if pos is not None and not cancel_new:
-                self.world.add(self.placing['kind'], pos)
+                extra = {'flip': self.placing['flip']} if self.placing['kind'] == 'ramp' else {}
+                self.world.add(self.placing['kind'], pos, **extra)
             else:
                 self.say('Placement cancelled', 1.0)
             self.placing = None
@@ -187,9 +189,17 @@ class App:
         w = self.world
         if cursor is None:
             return
-        if action.startswith('create_'):
-            # The new object follows the hand until the gesture is released.
-            self.placing = dict(kind=action[len('create_'):], gesture=self.stable, offset=(0, 0), color=None)
+        if action == 'create_ramp':
+            self.ramp_flip = not self.ramp_flip          # every new peace switches direction
+            if self.placing and self.placing['kind'] == 'ramp':
+                self.placing['flip'] = self.ramp_flip
+            else:
+                self.placing = dict(kind='ramp', gesture=self.stable, offset=(0, 0),
+                                    color=None, flip=self.ramp_flip)
+            self.say('Ramp flipped' if self.ramp_flip else 'Ramp', 0.6)
+        elif action.startswith('create_'):
+            self.placing = dict(kind=action[len('create_'):], gesture=self.stable, offset=(0, 0),
+                                color=None, flip=self.ramp_flip)
         elif action == 'release':
             w.release()
         elif action == 'spawn_launcher':
@@ -260,6 +270,8 @@ class App:
                 elif event.key == pygame.K_m:
                     self.pending_marker = 'mark'
                     self.say('Marker logged', 0.6)
+                elif event.key == pygame.K_r and self.placing and self.placing['kind'] == 'ramp':
+                    self.ramp_flip = self.placing['flip'] = not self.placing['flip']
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 name = self.renderer.button_at(event.pos, self.mode)
                 if name:
@@ -307,7 +319,8 @@ class App:
         held = self.placing or self.carrying
         if held is not None and cursor is not None:
             r.draw_ghost(held['kind'], (cursor[0] + held['offset'][0], cursor[1] + held['offset'][1]),
-                         held.get('color'), 'point to place' if self.placing else None)
+                         held.get('color'), 'point to place' if self.placing else None,
+                         held.get('flip', False))
         r.draw_preview(frame)
         y0 = 10 + (frame.preview.shape[0] + 8 if frame.preview is not None else 0)
         stab = 'ON' if self.stabilizer.enabled else 'OFF'

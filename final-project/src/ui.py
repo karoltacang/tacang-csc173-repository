@@ -145,7 +145,7 @@ class Renderer:
                 return name
         return None
 
-    def draw_ghost(self, kind, pos, color=None, hint=None):
+    def draw_ghost(self, kind, pos, color=None, hint=None, flip=False):
         """Semi-transparent preview of an object that follows the hand."""
         color = color or ((150, 150, 160) if kind in ('ramp', 'platform') else ACCENT)
         layer = pygame.Surface(self.screen.get_size(), pygame.SRCALPHA)
@@ -161,7 +161,8 @@ class Renderer:
             pygame.draw.rect(layer, edge, r, 2)
         elif kind == 'ramp':
             w, h = RAMP_SIZE
-            pts = [(x - w / 2, y + h / 2), (x + w / 2, y + h / 2), (x + w / 2, y - h / 2)]
+            tip = x - w / 2 if flip else x + w / 2
+            pts = [(x - w / 2, y + h / 2), (x + w / 2, y + h / 2), (tip, y - h / 2)]
             pygame.draw.polygon(layer, fill, pts)
             pygame.draw.polygon(layer, edge, pts, 2)
         elif kind == 'platform':
