@@ -1,0 +1,88 @@
+"""Shared settings for the Physics Playground application."""
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+MODELS = ROOT / 'models'
+DATA = ROOT / 'datasets'
+LOGS = ROOT / 'results' / 'app_logs'
+
+# Class order must match datasets/class_mapping.json (ImageFolder order).
+_mapping_file = DATA / 'class_mapping.json'
+if _mapping_file.is_file():
+    _mapping = json.loads(_mapping_file.read_text())
+    CLASSES = sorted(_mapping, key=_mapping.get)
+else:
+    CLASSES = ['fist', 'like', 'no_gesture', 'one', 'palm', 'peace']
+NEUTRAL = 'no_gesture'
+
+# Classifier checkpoints that the app can load: name -> (architecture, file).
+CHECKPOINTS = {
+    'mobilenet': ('mobilenet', 'mobilenet.pth'),
+    'tuned_cnn': ('baseline_cnn', 'baseline_cnn_tuned.pth'),
+    'baseline_cnn': ('baseline_cnn', 'baseline_cnn.pth'),
+    'mobilenet_scratch': ('mobilenet', 'mobilenet_scratch.pth'),
+}
+DEFAULT_MODEL = 'mobilenet'
+
+# Preprocessing; must match Notebook 01 and 02.
+IMAGE_SIZE = 224
+CROP_PAD = 0.15            # context margin used for HaGRID crops
+LANDMARK_EXPAND = 0.10     # landmark boxes are tighter than HaGRID boxes
+MEAN = [0.485, 0.456, 0.406]
+STD = [0.229, 0.224, 0.225]
+
+# MediaPipe hand landmarker.
+HAND_MODEL = MODELS / 'hand_landmarker.task'
+HAND_MODEL_URL = ('https://storage.googleapis.com/mediapipe-models/hand_landmarker/'
+                  'hand_landmarker/float16/latest/hand_landmarker.task')
+MIN_DETECTION_CONFIDENCE = 0.5
+MIN_TRACKING_CONFIDENCE = 0.5
+
+# Decision layer: confidence rejection and temporal stabilization.
+CONFIDENCE_THRESHOLD = 0.70   # below this the prediction counts as no_gesture
+SMOOTHING_WINDOW = 5          # frames of probabilities averaged
+HOLD_FRAMES = 4               # frames a gesture must persist to become stable
+ACTION_COOLDOWN_S = 0.6       # minimum time between two one-shot actions
+NO_HAND_GRACE_FRAMES = 3      # frames without a hand before actions are suspended
+
+# Cursor mapping: the central part of the camera frame covers the whole screen.
+CURSOR_MARGIN = 0.12
+CURSOR_SMOOTHING = 0.35       # exponential moving average weight of the new point
+
+# Window and physics.
+SCREEN_W, SCREEN_H = 1280, 720
+FPS = 60
+GRAVITY = (0, 900)            # pixels / s^2, y grows downwards
+LAUNCH_MIN_SPEED = 300
+LAUNCH_MAX_SPEED = 1400
+CHARGE_TIME_S = 1.5           # time to reach full launcher power
+
+MODES = ['Build', 'Play', 'Launcher']
+
+# Gesture -> action for each mode (the context-aware controller).
+ACTIONS = {
+    'Build': {
+        'fist': 'create_ball',
+        'palm': 'create_block',
+        'peace': 'create_ramp',
+        'like': 'create_platform',
+        'one': 'cursor',
+    },
+    'Play': {
+        'fist': 'grab',
+        'palm': 'release',
+        'peace': 'spawn_launcher',
+        'like': 'confirm',
+        'one': 'select',
+    },
+    'Launcher': {
+        'fist': 'charge',
+        'palm': 'launch',
+        'like': 'confirm',
+        'one': 'aim',
+    },
+}
+# Actions that fire once when the gesture starts; the rest act while held.
+ONE_SHOT = {'create_ball', 'create_block', 'create_ramp', 'create_platform',
+            'release', 'spawn_launcher', 'confirm', 'launch'}
