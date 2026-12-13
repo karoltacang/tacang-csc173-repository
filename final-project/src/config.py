@@ -64,6 +64,9 @@ CHARGE_TIME_S = 1.5           # time to reach full launcher power
 
 MODES = ['Build', 'Play', 'Launcher']
 
+# Gesture that confirms placing a new object in Build mode (Add ON).
+PLACE_GESTURE = 'one'
+
 # Seconds the hand cursor must rest on an on-screen button to press it.
 DWELL_S = 1.0
 
@@ -79,7 +82,7 @@ ACTIONS = {
         'palm': 'create_block',
         'peace': 'create_ramp',
         'like': 'create_platform',
-        'one': 'cursor',
+        'one': 'place',
     },
     'Build-move': {
         'fist': 'move',

@@ -145,7 +145,7 @@ class Renderer:
                 return name
         return None
 
-    def draw_ghost(self, kind, pos, color=None):
+    def draw_ghost(self, kind, pos, color=None, hint=None):
         """Semi-transparent preview of an object that follows the hand."""
         color = color or ((150, 150, 160) if kind in ('ramp', 'platform') else ACCENT)
         layer = pygame.Surface(self.screen.get_size(), pygame.SRCALPHA)
@@ -167,7 +167,7 @@ class Renderer:
         elif kind == 'platform':
             pygame.draw.line(layer, fill, (x - PLATFORM_LENGTH / 2, y), (x + PLATFORM_LENGTH / 2, y), 16)
         self.screen.blit(layer, (0, 0))
-        hint = self.small.render('relax hand to place', True, INK)
+        hint = self.small.render(hint or 'open hand to drop', True, INK)
         self.screen.blit(hint, (x - hint.get_width() / 2, y + 40))
 
     def draw_preview(self, frame, topleft=(10, 10)):
@@ -212,7 +212,7 @@ class Renderer:
         for gesture, action in config.ACTIONS[action_mode].items():
             label = action.replace('_', ' ')
             if action.startswith('create_'):
-                label = action[len('create_'):] + ' (relax to place)'
+                label = action[len('create_'):] + ' (point to place)'
             elif action == 'move':
                 label = 'pick up + move, open to drop'
             lines.append(f'{gesture:>6} : {label}')

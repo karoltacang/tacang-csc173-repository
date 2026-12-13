@@ -116,7 +116,7 @@ class App:
         self.finish_held(cancel_new=True)
         self.add_on = not self.add_on
         self.controller.previous = config.NEUTRAL
-        self.say('Add ON: show a gesture, move, relax to place' if self.add_on
+        self.say('Add ON: show a shape, move, point to place' if self.add_on
                  else 'Add OFF: fist to pick up and move objects', 2.5)
 
     def press_button(self, name):
@@ -153,7 +153,13 @@ class App:
             self.carrying = None
 
     def update_held(self, frame, cursor):
-        held = self.placing or self.carrying
+        if self.placing is not None:
+            if not frame.hand_present and self.stable == config.NEUTRAL:
+                self.finish_held(cancel_new=True)      # hand lost: cancel
+            elif self.stable == config.PLACE_GESTURE:
+                self.finish_held(cursor)               # confirm gesture: place here
+            return 
+        held = self.carrying
         if held is None or self.stable == held['gesture']:
             return
         # The gesture was released: place at the hand (cancel new objects if the hand is gone).
@@ -301,7 +307,7 @@ class App:
         held = self.placing or self.carrying
         if held is not None and cursor is not None:
             r.draw_ghost(held['kind'], (cursor[0] + held['offset'][0], cursor[1] + held['offset'][1]),
-                         held.get('color'))
+                         held.get('color'), 'point to place' if self.placing else None)
         r.draw_preview(frame)
         y0 = 10 + (frame.preview.shape[0] + 8 if frame.preview is not None else 0)
         stab = 'ON' if self.stabilizer.enabled else 'OFF'
