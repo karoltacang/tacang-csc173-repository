@@ -1,0 +1,154 @@
+"""Pygame rendering: physics objects, cursor, HUD, camera preview and buttons."""
+import math
+
+import numpy as np
+import pygame
+import pymunk
+
+from . import config
+from .vision import HAND_CONNECTIONS
+
+BG = (245, 243, 238)
+INK = (33, 37, 41)
+MUTED = (120, 124, 130)
+ACCENT = (58, 134, 255)
+GOOD = (42, 157, 143)
+WARN = (231, 111, 81)
+
+GESTURE_ICONS = {'fist': 'FIST', 'palm': 'PALM', 'peace': 'PEACE', 'like': 'LIKE',
+                 'one': 'ONE', 'no_gesture': '—'}
+
+
+class Renderer:
+    def __init__(self, screen):
+        self.screen = screen
+        self.font = pygame.font.SysFont('consolas,dejavusansmono,monospace', 16)
+        self.small = pygame.font.SysFont('consolas,dejavusansmono,monospace', 13)
+        self.big = pygame.font.SysFont('arial,dejavusans,sans', 26, bold=True)
+        w = screen.get_width()
+        self.buttons = {mode: pygame.Rect(w - 3 * 118 - 10 + i * 118, 10, 110, 34)
+                        for i, mode in enumerate(config.MODES)}
+
+    # World ---------------------------------------------------------------------
+    def draw_world(self, world):
+        s = self.screen
+        s.fill(BG)
+        pygame.draw.rect(s, (200, 196, 186), (0, world.height - 20, world.width, 20))
+        for shape, color in world.colors.items():
+            outline = 3 if shape is world.selected else 0
+            if isinstance(shape, pymunk.Circle):
+                p = shape.body.local_to_world(shape.offset)
+                pygame.draw.circle(s, color, p, shape.radius)
+                # Rotation marker so rolling is visible.
+                end = p + pymunk.Vec2d(shape.radius, 0).rotated(shape.body.angle)
+                pygame.draw.line(s, BG, p, end, 2)
+                if outline:
+                    pygame.draw.circle(s, ACCENT, p, shape.radius + 4, outline)
+            elif isinstance(shape, pymunk.Poly):
+                pts = [shape.body.local_to_world(v) for v in shape.get_vertices()]
+                pygame.draw.polygon(s, color, pts)
+                if outline:
+                    pygame.draw.polygon(s, ACCENT, pts, outline)
+            elif isinstance(shape, pymunk.Segment):
+                a = shape.body.local_to_world(shape.a)
+                b = shape.body.local_to_world(shape.b)
+                pygame.draw.line(s, color, a, b, int(shape.radius * 2))
+                if outline:
+                    pygame.draw.line(s, ACCENT, a, b, 3)
+        for launcher in world.launchers:
+            self.draw_launcher(launcher)
+
+    def draw_launcher(self, launcher):
+        s = self.screen
+        p = launcher.position
+        pygame.draw.circle(s, INK, p, 22)
+        pygame.draw.line(s, INK, p, launcher.muzzle, 14)
+        if launcher.charge > 0:
+            r = pygame.Rect(p.x - 30, p.y + 30, 60, 8)
+            pygame.draw.rect(s, (220, 220, 220), r)
+            pygame.draw.rect(s, WARN, (r.x, r.y, r.w * launcher.charge, r.h))
+            # Predicted trajectory preview.
+            speed = config.LAUNCH_MIN_SPEED + launcher.charge * (config.LAUNCH_MAX_SPEED - config.LAUNCH_MIN_SPEED)
+            v = pymunk.Vec2d(math.cos(launcher.angle), math.sin(launcher.angle)) * speed
+            g = pymunk.Vec2d(*config.GRAVITY)
+            for i in range(1, 16):
+                t = i * 0.06
+                q = launcher.muzzle + v * t + g * (0.5 * t * t)
+                pygame.draw.circle(s, MUTED, q, 3)
+
+    # Overlays ------------------------------------------------------------------
+    def draw_cursor(self, pos, gesture, grabbing):
+        if pos is None:
+            return
+        color = WARN if grabbing else ACCENT
+        pygame.draw.circle(self.screen, color, pos, 14, 3)
+        pygame.draw.circle(self.screen, color, pos, 3)
+        label = self.small.render(GESTURE_ICONS.get(gesture, gesture), True, color)
+        self.screen.blit(label, (pos[0] + 18, pos[1] - 8))
+
+    def draw_buttons(self, mode):
+        for name, rect in self.buttons.items():
+            active = name == mode
+            pygame.draw.rect(self.screen, ACCENT if active else (225, 225, 228), rect, border_radius=6)
+            text = self.font.render(name, True, (255, 255, 255) if active else INK)
+            self.screen.blit(text, text.get_rect(center=rect.center))
+
+    def button_at(self, pos):
+        for name, rect in self.buttons.items():
+            if rect.collidepoint(pos):
+                return name
+        return None
+
+    def draw_preview(self, frame, topleft=(10, 10)):
+        if frame is None or frame.preview is None:
+            return
+        img = frame.preview
+        surf = pygame.surfarray.make_surface(np.ascontiguousarray(img.swapaxes(0, 1)))
+        self.screen.blit(surf, topleft)
+        w, h = img.shape[1], img.shape[0]
+        if frame.landmarks:
+            pts = [(topleft[0] + x * w, topleft[1] + y * h) for x, y in frame.landmarks]
+            for a, b in HAND_CONNECTIONS:
+                pygame.draw.line(self.screen, GOOD, pts[a], pts[b], 2)
+            for p in pts:
+                pygame.draw.circle(self.screen, WARN, p, 2)
+        pygame.draw.rect(self.screen, INK, (*topleft, w, h), 1)
+
+    def draw_hud(self, lines, topleft):
+        x, y = topleft
+        for text, color in lines:
+            self.screen.blit(self.font.render(text, True, color), (x, y))
+            y += 20
+
+    def draw_probs(self, probs, topleft, width=180):
+        if probs is None:
+            return
+        x, y = topleft
+        for cls, p in zip(config.CLASSES, probs):
+            self.screen.blit(self.small.render(f'{cls:>10}', True, MUTED), (x, y))
+            pygame.draw.rect(self.screen, (225, 225, 228), (x + 90, y + 3, width - 90, 10))
+            pygame.draw.rect(self.screen, ACCENT, (x + 90, y + 3, (width - 90) * float(p), 10))
+            y += 16
+
+    def draw_help(self, mode):
+        lines = [f'{mode} mode']
+        for gesture, action in config.ACTIONS[mode].items():
+            lines.append(f'{gesture:>6} : {action.replace("_", " ")}')
+        lines += ['', '1/2/3 or buttons: mode', 'C: clear   Space: pause',
+                  'S: stabilization on/off', 'M: mark task event (log)', 'H: hide help   Esc: quit']
+        w = 270
+        x = self.screen.get_width() - w - 10
+        y = 56
+        panel = pygame.Surface((w, 20 * len(lines) + 12), pygame.SRCALPHA)
+        panel.fill((255, 255, 255, 215))
+        self.screen.blit(panel, (x, y))
+        for i, line in enumerate(lines):
+            color = INK if i else ACCENT
+            self.screen.blit(self.small.render(line, True, color), (x + 10, y + 8 + 20 * i))
+
+    def flash(self, text, alpha):
+        if alpha <= 0:
+            return
+        surf = self.big.render(text, True, INK)
+        surf.set_alpha(int(255 * alpha))
+        self.screen.blit(surf, surf.get_rect(midtop=(self.screen.get_width() // 2, 14)))
