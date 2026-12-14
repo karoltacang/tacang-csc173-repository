@@ -401,7 +401,8 @@ class App:
                 self.do_continuous(self.continuous, cursor, dt)
                 if not isinstance(self.source, KeyboardSource):
                     self.update_dwell(cursor)
-                self.world.step(dt)
+                if self.mode != 'Build':          # building: everything stays put until Play
+                    self.world.step(dt)
                 self.draw(frame, cursor)
         finally:
             self.source.stop()
