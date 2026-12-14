@@ -143,6 +143,8 @@ class App:
         if self.placing is not None:
             if pos is not None and not cancel_new:
                 extra = {'flip': self.placing['flip']} if self.placing['kind'] == 'ramp' else {}
+                if 'width' in self.placing:
+                    extra['width'] = self.placing['width']
                 self.world.add(self.placing['kind'], pos, **extra)
             else:
                 self.say('Placement cancelled', 1.0)
@@ -161,6 +163,8 @@ class App:
         if self.placing is not None:
             if not frame.hand_present and self.stable == config.NEUTRAL:
                 self.finish_held(cancel_new=True)      # hand lost: cancel
+            elif self.placing['kind'] in ('ramp', 'platform'):
+                self.update_sized(cursor)
             elif self.stable == config.PLACE_GESTURE:
                 self.finish_held(cursor)               # confirm gesture: place here
             return 
@@ -169,6 +173,29 @@ class App:
             return
         # The gesture was released: place at the hand (cancel new objects if the hand is gone).
         self.finish_held(cursor, cancel_new=not frame.hand_present)
+
+    def update_sized(self, cursor):
+        """Ramp/platform: point to fix the spot, move to set the width, shape gesture to lock, point to place."""
+        p = self.placing
+        p.setdefault('width', self.world.snap_width(p['kind']))
+        stage = p.get('stage', 'move')
+        if stage == 'move' and self.stable == config.PLACE_GESTURE and cursor is not None:
+            p.update(stage='width', pos=self.world.snap(p['kind'], cursor, p['width']),
+                     anchor=cursor[0], base=p['width'])
+            self.say(f'Move your hand to set the width, {p["gesture"]} to lock', 2.0)
+        elif stage == 'width' and cursor is not None:
+            dx = cursor[0] - p['anchor']
+            if 'side' not in p and p['kind'] == 'ramp':           # ramps resize from the upright side
+                dx_side = -1 if p.get('flip') else 1
+                p.update(side=dx_side, fixed=p['pos'][0] - dx_side * p['base'] / 2)
+            if 'side' not in p and abs(dx) >= config.SNAP_GRID:   # the first clear move picks the side
+                p.update(side=1 if dx > 0 else -1, fixed=p['pos'][0] - (dx > 0 or -1) * p['base'] / 2)
+            if 'side' in p:                                       # that edge follows the hand, the other stays
+                p['width'] = self.world.snap_width(p['kind'], p['base'] + p['side'] * dx)
+                x = p['fixed'] + p['side'] * p['width'] / 2
+                p['pos'] = self.world.snap(p['kind'], (x, p['pos'][1]), p['width'])
+        elif stage == 'ready' and self.stable == config.PLACE_GESTURE:
+            self.finish_held(p['pos'])
 
     def update_dwell(self, cursor):
         """Press an on-screen button by resting the hand cursor on it."""
@@ -192,7 +219,11 @@ class App:
         w = self.world
         if cursor is None:
             return
-        if action == 'create_ramp':
+        if (self.placing and self.placing.get('stage') == 'width'
+                and action == 'create_' + self.placing['kind']):
+            self.placing['stage'] = 'ready'              # shape gesture again: lock the width
+            self.say('Width locked: point to place', 1.5)
+        elif action == 'create_ramp':
             self.ramp_flip = not self.ramp_flip          # every new peace switches direction
             if self.placing and self.placing['kind'] == 'ramp':
                 self.placing['flip'] = self.ramp_flip
@@ -339,9 +370,12 @@ class App:
         r.draw_world(self.world, frame, self.camera_alpha)
         held = self.placing or self.carrying
         if held is not None and cursor is not None:
-            r.draw_ghost(held['kind'], (cursor[0] + held['offset'][0], cursor[1] + held['offset'][1]),
-                         held.get('color'), 'point to place' if self.placing else None,
-                         held.get('flip', False))
+            stage = held.get('stage', 'move') if self.placing else None
+            hint = {'move': 'point to set the width' if held['kind'] in ('ramp', 'platform') else 'point to place',
+                    'width': f'move to resize, {held["gesture"]} to lock', 'ready': 'point to place'}.get(stage)
+            pos = held.get('pos') or self.world.snap(held['kind'], (cursor[0] + held['offset'][0],
+                                                                     cursor[1] + held['offset'][1]), held.get('width'))
+            r.draw_ghost(held['kind'], pos, held.get('color'), hint, held.get('flip', False), held.get('width'))
         r.draw_preview(frame)
         y0 = 10 + (frame.preview.shape[0] + 8 if frame.preview is not None else 0)
         stab = 'ON' if self.stabilizer.enabled else 'OFF'

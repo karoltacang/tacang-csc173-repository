@@ -8,7 +8,7 @@ from . import config
 
 DYNAMIC_COLORS = [(47, 65, 86), (86, 124, 141), (196, 132, 108), (221, 185, 143),
                   (143, 176, 198)]
-STATIC_COLOR = (200, 217, 230)
+STATIC_COLOR = (120, 139, 156)
 
 # Object sizes, shared with the renderer for placement previews.
 BALL_RADIUS = 22
@@ -17,6 +17,8 @@ RAMP_SIZE = (240, 120)
 PLATFORM_LENGTH = 260
 PICK_RADIUS = 30
 FLOOR_CLEARANCE = {'ball': BALL_RADIUS, 'block': BLOCK_SIZE[1] / 2, 'ramp': RAMP_SIZE[1] / 2, 'platform': 8}
+DEFAULT_WIDTH = {'ramp': RAMP_SIZE[0], 'platform': PLATFORM_LENGTH}
+LEG_RADIUS = 3
 
 
 class Launcher:
@@ -47,6 +49,7 @@ class World:
         self.colors = {}
         self.kinds = {}          # shape -> 'ball' | 'block' | 'ramp' | 'platform' | 'projectile'
         self.anchors = {}        # static shape -> centre position used when it was placed
+        self.legs = {}           # platform -> the leg segments that hold it up
         self.launchers = []
         self.selected = None
         self.paused = False
@@ -80,6 +83,7 @@ class World:
             elif shape in self.anchors:                    # ramps and platforms: re-create them
                 x, y = self.anchors[shape]
                 extra = {'flip': shape.flipped} if self.kinds[shape] == 'ramp' else {}
+                extra['width'] = shape.width
                 kind, color = self.kinds[shape], self.colors[shape]
                 self._remove(shape)
                 self.add(kind, (min(max(x, 30), width - 30), y + dy), color=color, count=False, **extra)
@@ -114,29 +118,64 @@ class World:
         self.space.add(body, shape)
         return self._register(shape, 'block', color or self._color(), count)
 
-    def add_ramp(self, pos, size=RAMP_SIZE, color=None, count=True, flip=False):
+    def add_ramp(self, pos, size=RAMP_SIZE, color=None, count=True, flip=False, width=None):
         x, y = pos
-        width, height = size
+        width, height = width or size[0], size[1]
+        bottom = max(y + height / 2, self.floor)   # base on the floor: side and slope grow with height
         tip = x - width / 2 if flip else x + width / 2
-        verts = [(x - width / 2, y + height / 2), (x + width / 2, y + height / 2),
+        verts = [(x - width / 2, bottom), (x + width / 2, bottom),
                  (tip, y - height / 2)]
         shape = pymunk.Poly(self.space.static_body, verts)
         shape.flipped = flip
+        shape.width = width
         shape.friction, shape.elasticity = 0.6, 0.2
         self.space.add(shape)
         return self._register(shape, 'ramp', color or STATIC_COLOR, count, anchor=pos)
 
-    def add_platform(self, pos, length=PLATFORM_LENGTH, color=None, count=True):
+    def add_platform(self, pos, length=PLATFORM_LENGTH, color=None, count=True, width=None):
         x, y = pos
+        length = width or length
         shape = pymunk.Segment(self.space.static_body, (x - length / 2, y), (x + length / 2, y), 8)
+        shape.width = length
         shape.friction, shape.elasticity = 0.9, 0.3
         self.space.add(shape)
+        self._add_legs(shape, (x - length / 2 + 22, x + length / 2 - 22), y + 8)
         return self._register(shape, 'platform', color or STATIC_COLOR, count, anchor=pos)
 
     def add(self, kind, pos, color=None, count=True, **extra):
         """Create an object of the given kind at pos."""
+        if kind in DEFAULT_WIDTH:
+            pos = self.snap(kind, pos, extra.get('width'))
         pos = (pos[0], min(pos[1], self.floor - FLOOR_CLEARANCE[kind]))
         return getattr(self, f'add_{kind}')(pos, color=color, count=count, **extra)
+
+    def _add_legs(self, shape, xs, top):
+        """Legs from the underside of a platform down to the floor, so it never floats."""
+        self.legs[shape] = []
+        if self.floor - top < 2:
+            return
+        for x in xs:
+            leg = pymunk.Segment(self.space.static_body, (x, top), (x, self.floor), LEG_RADIUS)
+            leg.friction, leg.elasticity = 0.8, 0.2
+            self.space.add(leg)
+            self.legs[shape].append(leg)
+
+    def snap_width(self, kind, width=None):
+        """Round a ramp or platform width to the grid, within config.WIDTH_RANGE."""
+        lo, hi = config.WIDTH_RANGE
+        width = DEFAULT_WIDTH[kind] if width is None else width
+        return min(hi, max(lo, round(width / config.SNAP_GRID) * config.SNAP_GRID))
+
+    def snap(self, kind, pos, width=None):
+        """Snap a ramp or platform centre to the grid, onto the floor when close, inside the walls."""
+        if kind not in DEFAULT_WIDTH:
+            return pos
+        half_w, half_h = self.snap_width(kind, width) / 2, FLOOR_CLEARANCE[kind]
+        g = config.SNAP_GRID
+        x, y = round((pos[0] - half_w) / g) * g + half_w, round(pos[1] / g) * g   # left edge on the grid
+        if self.floor - (y + half_h) < config.SNAP_FLOOR:
+            y = self.floor - half_h
+        return (min(max(x, half_w), self.width - half_w), y)
 
     def _remove(self, shape):
         if shape is self._grabbed:
@@ -149,6 +188,8 @@ class World:
         self.colors.pop(shape, None)
         self.kinds.pop(shape, None)
         self.anchors.pop(shape, None)
+        for leg in self.legs.pop(shape, []):
+            self.space.remove(leg)
 
     # Build-mode move: lift an object out of the world and put it back elsewhere.
     def pick_up(self, pos):
@@ -170,7 +211,7 @@ class World:
         item = dict(kind=kind, color=self.colors[shape],
                     offset=(centre[0] - pos[0], centre[1] - pos[1]),
                     origin=centre, 
-                    flip=getattr(shape, 'flipped', False))
+                    flip=getattr(shape, 'flipped', False), width=getattr(shape, 'width', None))
         self._remove(shape)
         return item
 
@@ -178,6 +219,8 @@ class World:
         """Re-create a picked-up object at pos (keeping the grab offset)."""
         x, y = pos[0] + item['offset'][0], pos[1] + item['offset'][1]
         extra = {'flip': item.get('flip', False)} if item['kind'] == 'ramp' else {}
+        if item['kind'] in DEFAULT_WIDTH:
+            extra['width'] = item.get('width')
         return self.add(item['kind'], (x, y), color=item['color'], count=False, **extra)
 
     def add_launcher(self, pos):
@@ -249,6 +292,9 @@ class World:
             if shape.body is not self.space.static_body:
                 self.space.remove(shape.body)
             del self.colors[shape]
+        for legs in self.legs.values():
+            self.space.remove(*legs)
+        self.legs.clear()
         self.kinds.clear()
         self.anchors.clear()
         self.launchers.clear()

@@ -58,6 +58,11 @@ CAMERA_ALPHA = 0.25
 SCREEN_W, SCREEN_H = 1280, 720
 DOCK_H = 100                  # height of the button dock under the play area
 SIDEBAR_W = 280               # camera, probabilities and help live in this right column
+
+# Ramps and platforms: snapping keeps small hand movements from nudging them.
+SNAP_GRID = 20                # positions and widths snap to this many pixels
+SNAP_FLOOR = 30               # closer than this to the floor = sits on the floor
+WIDTH_RANGE = (100, 600)      # min and max width when resizing
 FPS = 60
 GRAVITY = (0, 900)            # pixels / s^2, y grows downwards
 LAUNCH_MIN_SPEED = 300

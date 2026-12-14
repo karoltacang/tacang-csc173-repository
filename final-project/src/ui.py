@@ -9,7 +9,7 @@ import pygame.gfxdraw
 import pymunk
 
 from . import config
-from .physics import BALL_RADIUS, BLOCK_SIZE, FLOOR_CLEARANCE, PLATFORM_LENGTH, RAMP_SIZE
+from .physics import BALL_RADIUS, BLOCK_SIZE, FLOOR_CLEARANCE, LEG_RADIUS, PLATFORM_LENGTH, RAMP_SIZE, STATIC_COLOR
 from .vision import HAND_CONNECTIONS, map_cursor
 
 # Palette -----------------------------------------------------------------------
@@ -327,6 +327,9 @@ class Renderer:
         pygame.draw.rect(s, GROUND, (0, self.floor, self.play_w, self.H - self.floor))
         s.set_clip(pygame.Rect(0, 0, self.play_w, self.floor))      # the world stays in the play area
         self.draw_backdrop(frame, camera_alpha)
+        for shape, legs in world.legs.items():              # legs first, so they sit behind
+            for leg in legs:
+                aa_polygon(s, mix(world.colors.get(shape, SKY), NAVY, 0.12), capsule(leg.a, leg.b, leg.radius))
         for shape, color in world.colors.items():
             selected = shape is world.selected
             if isinstance(shape, pymunk.Circle):
@@ -390,9 +393,9 @@ class Renderer:
             self.screen.blit(rrect_surface(w, h, h // 2, color), (x, y))
             self.screen.blit(img, img.get_rect(center=(x + w / 2, y + h / 2)))
 
-    def draw_ghost(self, kind, pos, color=None, hint=None, flip=False):
+    def draw_ghost(self, kind, pos, color=None, hint=None, flip=False, width=None):
         """Semi-transparent preview of an object that follows the hand."""
-        color = color or (SKY if kind in ('ramp', 'platform') else TEAL)
+        color = color or (STATIC_COLOR if kind in ('ramp', 'platform') else TEAL)
         x, y = pos[0], min(pos[1], self.floor - FLOOR_CLEARANCE[kind])
         if kind == 'ball':
             shape = [(x + BALL_RADIUS * math.cos(a / 24 * math.tau), y + BALL_RADIUS * math.sin(a / 24 * math.tau))
@@ -400,11 +403,16 @@ class Renderer:
         elif kind == 'block':
             shape = rounded(rot_box(x, y, *BLOCK_SIZE, 0), 8)
         elif kind == 'ramp':
-            w, h = RAMP_SIZE
-            tip = x - w / 2 if flip else x + w / 2
-            shape = rounded([(x - w / 2, y + h / 2), (x + w / 2, y + h / 2), (tip, y - h / 2)], 5)
+            w, h = width or RAMP_SIZE[0], RAMP_SIZE[1]
+            tip, bottom = x - w / 2 if flip else x + w / 2, max(y + h / 2, self.floor)
+            shape = rounded([(x - w / 2, bottom), (x + w / 2, bottom), (tip, y - h / 2)], 5)
         else:
-            shape = capsule((x - PLATFORM_LENGTH / 2, y), (x + PLATFORM_LENGTH / 2, y), 8)
+            w = width or PLATFORM_LENGTH
+            shape = capsule((x - w / 2, y), (x + w / 2, y), 8)
+        legs = []
+        if kind == 'platform' and self.floor - (y + 8) >= 2:   # legs down to the floor, as placed
+            legs = [capsule((lx, y + 8), (lx, self.floor), LEG_RADIUS)
+                    for lx in (x - w / 2 + 22, x + w / 2 - 22)]
         xs, ys = [p[0] for p in shape], [p[1] for p in shape]
         bx, by = min(xs) - 4, min(ys) - 4
         bbox = (bx, by, max(xs) - bx + 8, max(ys) - by + 8)
@@ -412,11 +420,18 @@ class Renderer:
         def draw(layer, ox, oy):
             local = [(px - ox, py - oy) for px, py in shape]
             aa_polygon(layer, color, local)
+        edge = mix(color, NAVY, 0.35)                        # slightly darker outline
+        for leg in legs:
+            lx, ly = min(p[0] for p in leg), min(p[1] for p in leg)
+            alpha_blit(self.screen, lambda l, ox, oy, leg=leg: aa_polygon(l, color, [(px - ox, py - oy) for px, py in leg]),
+                       (lx - 2, ly - 2, 2 * LEG_RADIUS + 6, self.floor - ly + 6), 110)
+            pygame.draw.aalines(self.screen, edge, True, leg)
         alpha_blit(self.screen, draw, bbox, 110)
-        pygame.draw.polygon(self.screen, color, shape, 2)
-        pygame.draw.aalines(self.screen, color, True, shape)
+        pygame.draw.polygon(self.screen, edge, shape, 2)
+        pygame.draw.aalines(self.screen, edge, True, shape)
         text = hint or 'open hand to drop'
-        self.pill(text[0].upper() + text[1:], (x, max(ys) + 30), size=12, h=28, bold=False)
+        hy = min(ys) - 26 if legs or kind == 'ramp' else max(ys) + 30   # above it when it reaches the floor
+        self.pill(text[0].upper() + text[1:], (x, hy), size=12, h=28, bold=False)
 
     # Camera card ----------------------------------------------------------------------
     def _rounded_mask(self, w, h, r):
@@ -522,7 +537,7 @@ class Renderer:
         blit_card(self.screen, (r.x, r.y, r.w, h), 14)
         x, y = r.x + 14, r.y + 12
         title = {'Build': 'Build mode', 'Build-move': 'Build mode'}.get(action_mode, f'{mode} mode')
-        sub = {'Build': 'Add on: show a shape, point to place it',
+        sub = {'Build': 'Ramp/platform: point, resize, lock, point',
                'Build-move': 'Add off: fist moves, drop on Delete'}.get(action_mode, 'Gestures in this mode')
         self.text(title, (x, y), 14, INK, True)
         self.text(sub, (x, y + 18), 10, MUTED)
