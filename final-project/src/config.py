@@ -72,7 +72,8 @@ FPS = 60
 GRAVITY = (0, 900)            # pixels / s^2, y grows downwards
 LAUNCH_MIN_SPEED = 300
 LAUNCH_MAX_SPEED = 1400
-CHARGE_TIME_S = 1.5           # time to reach full launcher power
+CHARGE_SPAN_PX = 400         # hand movement (right = more) from empty to full launcher power
+AIM_SPAN_PX = 300            # hand movement (up = higher) that tilts the barrel 90 degrees
 
 MODES = ['Build', 'Play', 'Launcher']
 
@@ -108,10 +109,10 @@ ACTIONS = {
         'one': 'select',
     },
     'Launcher': {
-        'fist': 'charge',
+        'fist': 'aim',
         'palm': 'launch',
         'like': 'confirm',
-        'one': 'aim',
+        'one': 'charge',
     },
 }
 # Actions that fire once when the gesture starts; the rest act while held.

@@ -6,6 +6,7 @@ Run from the final-project folder:
     uv run python main.py --no-camera     # keyboard/mouse fallback, no webcam
 """
 import argparse
+import math
 import time
 from collections import deque
 
@@ -72,6 +73,7 @@ class App:
         self.continuous = None
         self.stable = config.NEUTRAL
         self.active_launcher = None
+        self.charge_from = None    # hand position at the last frame of point-to-charge
         self.pending_marker = ''
         self.camera_alpha = args.camera_alpha
         self.add_on = False        # Build mode: Add toggle (OFF = move objects)
@@ -305,8 +307,14 @@ class App:
             launcher = self.active_launcher
             if action == 'aim' and cursor is not None:
                 launcher.aim_at(cursor)
-            elif action == 'charge':
-                launcher.charge = min(1.0, launcher.charge + dt / config.CHARGE_TIME_S)
+            if action == 'charge' and cursor is not None:      # point: sideways charges, up/down tilts
+                if self.charge_from is not None:
+                    dx, dy = cursor[0] - self.charge_from[0], cursor[1] - self.charge_from[1]
+                    launcher.charge = min(1.0, max(0.0, launcher.charge + dx / config.CHARGE_SPAN_PX))
+                    launcher.tilt(-dy / config.AIM_SPAN_PX * math.pi / 2)
+                self.charge_from = cursor
+            else:
+                self.charge_from = None
 
     def fit_to_window(self):
         """Resize the play area to the window; the sidebar keeps its width."""

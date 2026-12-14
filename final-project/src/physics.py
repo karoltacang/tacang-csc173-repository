@@ -35,6 +35,13 @@ class Launcher:
         if dx * dx + dy * dy > 100:
             self.angle = math.atan2(dy, dx)
 
+    def tilt(self, delta):
+        """Raise (delta > 0) or lower the barrel, keeping the side it faces."""
+        facing = 1 if math.cos(self.angle) >= 0 else -1
+        elevation = math.atan2(-math.sin(self.angle), abs(math.cos(self.angle))) + delta
+        elevation = min(math.pi / 2 - 0.05, max(-0.35, elevation))
+        self.angle = math.atan2(-math.sin(elevation), facing * math.cos(elevation))
+
     @property
     def muzzle(self):
         return self.position + pymunk.Vec2d(math.cos(self.angle), math.sin(self.angle)) * 45

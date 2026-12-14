@@ -46,7 +46,7 @@ HINTS = {
     'Build': 'Build  \u00b7  Add on: show a shape, point to place',
     'Build-move': 'Build  \u00b7  Add off: fist to pick up and move',
     'Play': 'Play  \u00b7  fist to grab, palm to release',
-    'Launcher': 'Launcher  \u00b7  one to aim, fist to charge, palm to fire',
+    'Launcher': 'Launcher  \u00b7  one: sideways to charge, up/down to tilt, fist to aim, palm to fire',
 }
 
 GESTURE_NAMES = {'fist': 'Fist', 'palm': 'Palm', 'peace': 'Peace', 'like': 'Like',
@@ -549,6 +549,8 @@ class Renderer:
                 label = 'place here'
             elif action == 'move':
                 label = 'pick up and move'
+            elif action == 'charge':
+                label = 'charge (right/left), tilt (up/down)'
             rows.append((gesture, label.capitalize()))
         keys = [(['1-3'], 'Mode'), (['R'], 'Flip'), (['C'], 'Clear'), (['Space'], 'Pause'), (['S'], 'Stabilize'),
                 (['B'], 'Backdrop'), (['M'], 'Mark'), (['H'], 'Help'), (['F11'], 'Full screen')]
