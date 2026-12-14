@@ -16,6 +16,7 @@ BLOCK_SIZE = (60, 60)
 RAMP_SIZE = (240, 120)
 PLATFORM_LENGTH = 260
 PICK_RADIUS = 30
+FLOOR_CLEARANCE = {'ball': BALL_RADIUS, 'block': BLOCK_SIZE[1] / 2, 'ramp': RAMP_SIZE[1] / 2, 'platform': 8}
 
 
 class Launcher:
@@ -113,6 +114,7 @@ class World:
 
     def add(self, kind, pos, color=None, count=True, **extra):
         """Create an object of the given kind at pos."""
+        pos = (pos[0], min(pos[1], config.FLOOR_Y - FLOOR_CLEARANCE[kind]))
         return getattr(self, f'add_{kind}')(pos, color=color, count=count, **extra)
 
     def _remove(self, shape):
@@ -158,6 +160,7 @@ class World:
         return self.add(item['kind'], (x, y), color=item['color'], count=False, **extra)
 
     def add_launcher(self, pos):
+        pos = (pos[0], min(pos[1], config.FLOOR_Y - 22))
         launcher = Launcher(pos)
         self.launchers.append(launcher)
         return launcher

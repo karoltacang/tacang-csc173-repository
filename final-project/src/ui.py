@@ -9,7 +9,7 @@ import pygame.gfxdraw
 import pymunk
 
 from . import config
-from .physics import BALL_RADIUS, BLOCK_SIZE, PLATFORM_LENGTH, RAMP_SIZE
+from .physics import BALL_RADIUS, BLOCK_SIZE, FLOOR_CLEARANCE, PLATFORM_LENGTH, RAMP_SIZE
 from .vision import HAND_CONNECTIONS, map_cursor
 
 # Palette -----------------------------------------------------------------------
@@ -308,8 +308,9 @@ class Renderer:
     def draw_world(self, world, frame=None, camera_alpha=0.0):
         s = self.screen
         s.fill(BG)
-        self.draw_backdrop(frame, camera_alpha)
         pygame.draw.rect(s, GROUND, (0, self.floor, self.W, self.H - self.floor))
+        s.set_clip(pygame.Rect(0, 0, self.W, self.floor))      # the world stays above the dock
+        self.draw_backdrop(frame, camera_alpha)
         for shape, color in world.colors.items():
             selected = shape is world.selected
             if isinstance(shape, pymunk.Circle):
@@ -336,6 +337,7 @@ class Renderer:
                     pygame.draw.polygon(s, TEAL, capsule(a, b, shape.radius + 3), 3)
         for launcher in world.launchers:
             self.draw_launcher(launcher)
+        s.set_clip(None)
 
     def draw_launcher(self, launcher):
         s = self.screen
@@ -375,7 +377,7 @@ class Renderer:
     def draw_ghost(self, kind, pos, color=None, hint=None, flip=False):
         """Semi-transparent preview of an object that follows the hand."""
         color = color or (SKY if kind in ('ramp', 'platform') else TEAL)
-        x, y = pos
+        x, y = pos[0], min(pos[1], self.floor - FLOOR_CLEARANCE[kind])
         if kind == 'ball':
             shape = [(x + BALL_RADIUS * math.cos(a / 24 * math.tau), y + BALL_RADIUS * math.sin(a / 24 * math.tau))
                      for a in range(24)]
@@ -491,7 +493,7 @@ class Renderer:
                 label = 'pick up and move'
             rows.append((gesture, label.capitalize()))
         keys = [(['1', '2', '3'], 'Mode'), (['R'], 'Flip ramp'), (['C'], 'Clear'), (['Space'], 'Pause'), (['S'], 'Stabilize'),
-                (['B'], 'Backdrop'), (['M'], 'Mark event')]
+                (['B'], 'Backdrop'), (['M'], 'Mark event'), (['F11'], 'Full screen')]
         if mode == 'Build':
             keys.insert(1, (['T'], 'Toggle add'))
         r = self.help_rect

@@ -57,7 +57,7 @@ class App:
     def __init__(self, args):
         pygame.init()
         pygame.display.set_caption('Physics Playground')
-        self.screen = pygame.display.set_mode((config.SCREEN_W, config.SCREEN_H))
+        self.screen = pygame.display.set_mode((config.SCREEN_W, config.SCREEN_H), pygame.SCALED | pygame.RESIZABLE)
         self.clock = pygame.time.Clock()
         self.renderer = Renderer(self.screen)
         self.world = World()
@@ -257,6 +257,8 @@ class App:
                     self.world.paused = not self.world.paused
                 elif event.key == pygame.K_h:
                     self.show_help = not self.show_help
+                elif event.key == pygame.K_F11:
+                    pygame.display.toggle_fullscreen()
                 elif event.key == pygame.K_s:
                     on = not self.stabilizer.enabled
                     self.stabilizer.enabled = self.controller.enabled = on
