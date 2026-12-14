@@ -50,6 +50,8 @@ class World:
         self.kinds = {}          # shape -> 'ball' | 'block' | 'ramp' | 'platform' | 'projectile'
         self.anchors = {}        # static shape -> centre position used when it was placed
         self.legs = {}           # platform -> the leg segments that hold it up
+        self.sockets = {}        # spatial hash: grid cell -> [(point, shape, end)] where pieces join
+        self.joins = {}          # join graph: ramp/platform -> {joined piece: 'L' | 'R'}
         self.launchers = []
         self.selected = None
         self.paused = False
@@ -130,6 +132,7 @@ class World:
         shape.width = width
         shape.friction, shape.elasticity = 0.6, 0.2
         self.space.add(shape)
+        self._add_sockets(shape, 'ramp', [((tip, y - height / 2), 'R' if flip else 'L')])
         return self._register(shape, 'ramp', color or STATIC_COLOR, count, anchor=pos)
 
     def add_platform(self, pos, length=PLATFORM_LENGTH, color=None, count=True, width=None):
@@ -140,12 +143,13 @@ class World:
         shape.friction, shape.elasticity = 0.9, 0.3
         self.space.add(shape)
         self._add_legs(shape, (x - length / 2 + 22, x + length / 2 - 22), y + 8)
+        self._add_sockets(shape, 'platform', [((x - length / 2, y - 8), 'L'), ((x + length / 2, y - 8), 'R')])
         return self._register(shape, 'platform', color or STATIC_COLOR, count, anchor=pos)
 
     def add(self, kind, pos, color=None, count=True, **extra):
         """Create an object of the given kind at pos."""
         if kind in DEFAULT_WIDTH:
-            pos = self.snap(kind, pos, extra.get('width'))
+            pos = self.snap(kind, pos, extra.get('width'), extra.get('flip', False))
         pos = (pos[0], min(pos[1], self.floor - FLOOR_CLEARANCE[kind]))
         return getattr(self, f'add_{kind}')(pos, color=color, count=count, **extra)
 
@@ -166,8 +170,9 @@ class World:
         width = DEFAULT_WIDTH[kind] if width is None else width
         return min(hi, max(lo, round(width / config.SNAP_GRID) * config.SNAP_GRID))
 
-    def snap(self, kind, pos, width=None):
-        """Snap a ramp or platform centre to the grid, onto the floor when close, inside the walls."""
+    def snap(self, kind, pos, width=None, flip=False):
+        """Snap a ramp or platform centre to the grid, onto the floor when close, a ramp's top
+        onto a platform's end, inside the walls."""
         if kind not in DEFAULT_WIDTH:
             return pos
         half_w, half_h = self.snap_width(kind, width) / 2, FLOOR_CLEARANCE[kind]
@@ -175,7 +180,69 @@ class World:
         x, y = round((pos[0] - half_w) / g) * g + half_w, round(pos[1] / g) * g   # left edge on the grid
         if self.floor - (y + half_h) < config.SNAP_FLOOR:
             y = self.floor - half_h
+        x, y = self._join(kind, (x, y), half_w * 2, flip)
         return (min(max(x, half_w), self.width - half_w), y)
+
+    # Joining ramps and platforms -------------------------------------------------
+    # Each piece has sockets: a ramp's top, a platform's two top ends. A socket's end
+    # ('L' or 'R') says which platform end it fits: a ramp rising to the right meets a
+    # platform's left end. Sockets live in a spatial hash, so finding the nearest one
+    # checks the 3x3 cells around a point instead of every piece.
+    def _cell(self, point):
+        return int(point[0] // config.SNAP_JOIN), int(point[1] // config.SNAP_JOIN)
+
+    def _nearest_socket(self, point, end, want, radius=config.SNAP_JOIN):
+        """Closest socket with this end on a piece of kind `want`, within radius, or None."""
+        cx, cy = self._cell(point)
+        best, found = radius, None
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for socket in self.sockets.get((cx + dx, cy + dy), ()):
+                    if socket[2] == end and self.kinds.get(socket[1]) == want:
+                        gap = math.dist(point, socket[0])
+                        if gap <= best:
+                            best, found = gap, socket
+        return found
+
+    def _add_sockets(self, shape, kind, sockets):
+        """Put a new piece's sockets in the hash and record what it already touches."""
+        self.joins[shape] = {}
+        shape.cells = [self._cell(point) for point, _ in sockets]   # so removal only visits these
+        want = 'platform' if kind == 'ramp' else 'ramp'
+        for point, end in sockets:
+            self.sockets.setdefault(self._cell(point), []).append((point, shape, end))
+            match = self._nearest_socket(point, end, want, radius=1)
+            if match:
+                self.joins[shape][match[1]] = self.joins[match[1]][shape] = end
+
+    def _remove_sockets(self, shape):
+        for cell in set(getattr(shape, 'cells', ())):
+            self.sockets[cell] = [s for s in self.sockets.get(cell, ()) if s[1] is not shape]
+            if not self.sockets[cell]:
+                del self.sockets[cell]
+        for other in self.joins.pop(shape, {}):
+            self.joins.get(other, {}).pop(shape, None)
+
+    def _join(self, kind, pos, width, flip):
+        """Move a ramp or platform so a socket meets the nearest matching one."""
+        x, y = pos
+        if kind == 'ramp':
+            end = 'R' if flip else 'L'
+            tip = (x - width / 2 if flip else x + width / 2, y - RAMP_SIZE[1] / 2)
+            match = self._nearest_socket(tip, end, 'platform')
+            if match:
+                tx, ty = match[0]
+                return tx + (width / 2 if flip else -width / 2), ty + RAMP_SIZE[1] / 2
+        elif kind == 'platform':
+            best = None
+            for end, side in (('L', -1), ('R', 1)):
+                point = (x + side * width / 2, y - 8)
+                match = self._nearest_socket(point, end, 'ramp')
+                if match and (best is None or math.dist(point, match[0]) < best[0]):
+                    best = (math.dist(point, match[0]), match[0][0] - side * width / 2, match[0][1] + 8)
+            if best:
+                return best[1], best[2]
+        return pos
 
     def _remove(self, shape):
         if shape is self._grabbed:
@@ -190,6 +257,7 @@ class World:
         self.anchors.pop(shape, None)
         for leg in self.legs.pop(shape, []):
             self.space.remove(leg)
+        self._remove_sockets(shape)
 
     # Build-mode move: lift an object out of the world and put it back elsewhere.
     def pick_up(self, pos):
@@ -295,6 +363,8 @@ class World:
         for legs in self.legs.values():
             self.space.remove(*legs)
         self.legs.clear()
+        self.sockets.clear()
+        self.joins.clear()
         self.kinds.clear()
         self.anchors.clear()
         self.launchers.clear()

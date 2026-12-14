@@ -7,6 +7,7 @@ Run from the final-project folder:
 """
 import argparse
 import time
+from collections import deque
 
 import numpy as np
 import pygame
@@ -180,16 +181,16 @@ class App:
         p, now = self.placing, frame.timestamp
         p.setdefault('width', self.world.snap_width(p['kind']))
         stage = p.setdefault('stage', 'move')
-        trail = p.setdefault('trail', [])               # recent (time, cursor, pos, width)
+        trail = p.setdefault('trail', deque(maxlen=30))  # last ~1 s of (time, cursor, pos, width)
         if not frame.hand_present:
             gone = p.setdefault('gone', now)
             p.pop('back', None)
             if stage in ('move', 'width') and now - gone >= config.AWAY_S:   # pulled away
-                past = [e for e in trail if e[0] <= gone - config.REWIND_S] or trail[:1]
+                past = [e for e in trail if e[0] <= gone - config.REWIND_S] or list(trail)[:1]
                 if past:
                     _, was, pos, width = past[-1]
                     if stage == 'move':
-                        p['pos'] = self.world.snap(p['kind'], was, p['width'])
+                        p['pos'] = self.world.snap(p['kind'], was, p['width'], p.get('flip', False))
                     else:
                         p['width'], p['pos'] = width, pos
                 p['stage'] = 'parked' if stage == 'move' else 'locked'
@@ -222,10 +223,8 @@ class App:
             if 'side' in p:                                       # that edge follows the hand, the other stays
                 p['width'] = self.world.snap_width(p['kind'], p['base'] + p['side'] * dx)
                 x = p['fixed'] + p['side'] * p['width'] / 2
-                p['pos'] = self.world.snap(p['kind'], (x, p['pos'][1]), p['width'])
-        trail.append((now, cursor, p.get('pos'), p['width']))
-        while trail and trail[0][0] < now - 1.0:
-            trail.pop(0)
+                p['pos'] = self.world.snap(p['kind'], (x, p['pos'][1]), p['width'], p.get('flip', False))
+        trail.append((now, cursor, p.get('pos'), p['width']))   # full deque drops the oldest itself
 
     def update_dwell(self, cursor):
         """Press an on-screen button by resting the hand cursor on it."""
@@ -404,7 +403,8 @@ class App:
                     'parked': 'come back with one to set the width', 'width': 'move to resize, pull away to lock',
                     'locked': 'come back with one to place'}.get(stage)
             pos = held.get('pos') or self.world.snap(held['kind'], (cursor[0] + held['offset'][0],
-                                                                     cursor[1] + held['offset'][1]), held.get('width'))
+                                                                     cursor[1] + held['offset'][1]), held.get('width'),
+                                                     held.get('flip', False))
             r.draw_ghost(held['kind'], pos, held.get('color'), hint, held.get('flip', False), held.get('width'))
         r.draw_preview(frame)
         y0 = 10 + (frame.preview.shape[0] + 8 if frame.preview is not None else 0)

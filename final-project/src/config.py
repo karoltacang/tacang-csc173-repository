@@ -62,6 +62,7 @@ SIDEBAR_W = 280               # camera, probabilities and help live in this righ
 # Ramps and platforms: snapping keeps small hand movements from nudging them.
 SNAP_GRID = 20                # positions and widths snap to this many pixels
 SNAP_FLOOR = 30               # closer than this to the floor = sits on the floor
+SNAP_JOIN = 40                # ramp top this close to a platform end = they join
 WIDTH_RANGE = (100, 600)      # min and max width when resizing
 # Ramps and platforms: pulling the hand out of view is the step between gestures.
 AWAY_S = 0.3                  # hand gone this long = pulled away (shorter = tracking glitch)

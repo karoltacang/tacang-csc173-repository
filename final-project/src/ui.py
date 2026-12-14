@@ -99,6 +99,18 @@ def capsule(a, b, r, steps=10):
     return pts
 
 
+@lru_cache(maxsize=512)
+def static_outline(kind, pts, size, square=(False, False)):
+    """Outline of a ramp, platform or leg. They never move, so it is computed once.
+    A joined platform end is square, so the ramp and the platform meet in a corner."""
+    if kind == 'poly':
+        return rounded(list(pts), size) if size else list(pts)
+    out = capsule(*pts, size)
+    half = len(out) // 2
+    end_b, end_a = out[:half], out[half:]
+    return ([end_b[0], end_b[-1]] if square[1] else end_b) + ([end_a[0], end_a[-1]] if square[0] else end_a)
+
+
 def aa_polygon(surf, color, pts):
     if len(pts) < 3:
         return
@@ -242,6 +254,7 @@ class Renderer:
         self._backdrop = None
         self._cam_mask = None
         self._cam_placeholder = None
+        self._preview_key, self._preview = None, None
         self._dock_cache = {}
         self.resize(screen)
 
@@ -329,7 +342,8 @@ class Renderer:
         self.draw_backdrop(frame, camera_alpha)
         for shape, legs in world.legs.items():              # legs first, so they sit behind
             for leg in legs:
-                aa_polygon(s, mix(world.colors.get(shape, SKY), NAVY, 0.12), capsule(leg.a, leg.b, leg.radius))
+                aa_polygon(s, mix(world.colors.get(shape, SKY), NAVY, 0.12),
+                           static_outline('segment', (tuple(leg.a), tuple(leg.b)), leg.radius))
         for shape, color in world.colors.items():
             selected = shape is world.selected
             if isinstance(shape, pymunk.Circle):
@@ -344,14 +358,20 @@ class Renderer:
             elif isinstance(shape, pymunk.Poly):
                 pts = [shape.body.local_to_world(v) for v in shape.get_vertices()]
                 corner = 8 if world.kinds.get(shape) == 'block' else 5
-                poly = rounded(pts, corner)
+                if world.joins.get(shape):
+                    corner = 0                                   # joined: a sharp top makes the corner
+                static = shape.body.body_type == pymunk.Body.STATIC
+                poly = static_outline('poly', tuple(map(tuple, pts)), corner) if static else rounded(pts, corner)
                 aa_polygon(s, color, poly)
                 if selected:
                     pygame.draw.polygon(s, TEAL, poly, 3)
             elif isinstance(shape, pymunk.Segment):
                 a = shape.body.local_to_world(shape.a)
                 b = shape.body.local_to_world(shape.b)
-                aa_polygon(s, color, capsule(a, b, shape.radius))
+                static = shape.body.body_type == pymunk.Body.STATIC
+                square = tuple(e in world.joins.get(shape, {}).values() for e in ('L', 'R'))   # joined ends
+                aa_polygon(s, color, static_outline('segment', (tuple(a), tuple(b)), shape.radius, square)
+                           if static else capsule(a, b, shape.radius))
                 if selected:
                     pygame.draw.polygon(s, TEAL, capsule(a, b, shape.radius + 3), 3)
         for launcher in world.launchers:
@@ -457,11 +477,13 @@ class Renderer:
         sh = w * 3 // 4                      # the 4:3 preview scaled to the card width, centre crop
         top = (sh - h) // 2
         if frame is not None and frame.preview is not None:
-            img = frame.preview
-            surf = pygame.surfarray.make_surface(np.ascontiguousarray(img.swapaxes(0, 1)))
-            surf = pygame.transform.smoothscale(surf, (w, sh)).subsurface((0, top, w, h)).convert_alpha()
-            surf.blit(self._rounded_mask(w, h, 14), (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
-            self.screen.blit(surf, (x, y))
+            if self._preview_key != (frame.timestamp, w, h):      # convert once per camera frame
+                img = frame.preview
+                surf = pygame.surfarray.make_surface(np.ascontiguousarray(img.swapaxes(0, 1)))
+                surf = pygame.transform.smoothscale(surf, (w, sh)).subsurface((0, top, w, h)).convert_alpha()
+                surf.blit(self._rounded_mask(w, h, 14), (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+                self._preview_key, self._preview = (frame.timestamp, w, h), surf
+            self.screen.blit(self._preview, (x, y))
         else:
             self.screen.blit(self._placeholder(w, h), (x, y))
         if frame is not None and frame.landmarks:
