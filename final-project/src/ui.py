@@ -537,7 +537,7 @@ class Renderer:
         blit_card(self.screen, (r.x, r.y, r.w, h), 14)
         x, y = r.x + 14, r.y + 12
         title = {'Build': 'Build mode', 'Build-move': 'Build mode'}.get(action_mode, f'{mode} mode')
-        sub = {'Build': 'Ramp/platform: point, resize, lock, point',
+        sub = {'Build': 'Ramp/platform: away, one, resize, away, one',
                'Build-move': 'Add off: fist moves, drop on Delete'}.get(action_mode, 'Gestures in this mode')
         self.text(title, (x, y), 14, INK, True)
         self.text(sub, (x, y + 18), 10, MUTED)

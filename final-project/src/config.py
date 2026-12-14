@@ -63,6 +63,10 @@ SIDEBAR_W = 280               # camera, probabilities and help live in this righ
 SNAP_GRID = 20                # positions and widths snap to this many pixels
 SNAP_FLOOR = 30               # closer than this to the floor = sits on the floor
 WIDTH_RANGE = (100, 600)      # min and max width when resizing
+# Ramps and platforms: pulling the hand out of view is the step between gestures.
+AWAY_S = 0.3                  # hand gone this long = pulled away (shorter = tracking glitch)
+REWIND_S = 0.2                # on pull-away, use where the hand was this long before it left
+REENTRY_S = 0.2               # ignore gestures this long after the hand comes back
 FPS = 60
 GRAVITY = (0, 900)            # pixels / s^2, y grows downwards
 LAUNCH_MIN_SPEED = 300

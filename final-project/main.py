@@ -43,7 +43,7 @@ class KeyboardSource:
         probs[config.CLASSES.index(gesture)] = 1.0
         mx, my = pygame.mouse.get_pos()
         sw, sh = pygame.display.get_surface().get_size()
-        self._frame = GestureFrame(timestamp=now, hand_present=True, probs=probs,
+        self._frame = GestureFrame(timestamp=now, hand_present=pygame.mouse.get_focused(), probs=probs,  # mouse out of the window = hand away
                                    cursor=(mx / (sw - config.SIDEBAR_W), my / sh), camera_fps=30)
         return self._frame
 
@@ -161,10 +161,10 @@ class App:
 
     def update_held(self, frame, cursor):
         if self.placing is not None:
-            if not frame.hand_present and self.stable == config.NEUTRAL:
+            if self.placing['kind'] in ('ramp', 'platform'):
+                self.update_sized(frame, cursor)
+            elif not frame.hand_present and self.stable == config.NEUTRAL:
                 self.finish_held(cancel_new=True)      # hand lost: cancel
-            elif self.placing['kind'] in ('ramp', 'platform'):
-                self.update_sized(cursor)
             elif self.stable == config.PLACE_GESTURE:
                 self.finish_held(cursor)               # confirm gesture: place here
             return 
@@ -174,16 +174,45 @@ class App:
         # The gesture was released: place at the hand (cancel new objects if the hand is gone).
         self.finish_held(cursor, cancel_new=not frame.hand_present)
 
-    def update_sized(self, cursor):
-        """Ramp/platform: point to fix the spot, move to set the width, shape gesture to lock, point to place."""
-        p = self.placing
+    def update_sized(self, frame, cursor):
+        """Ramp/platform: pull the hand away to fix the spot, come back with one and move to set
+        the width, pull away to lock it, come back with one to place. Any other gesture cancels."""
+        p, now = self.placing, frame.timestamp
         p.setdefault('width', self.world.snap_width(p['kind']))
-        stage = p.get('stage', 'move')
-        if stage == 'move' and self.stable == config.PLACE_GESTURE and cursor is not None:
-            p.update(stage='width', pos=self.world.snap(p['kind'], cursor, p['width']),
-                     anchor=cursor[0], base=p['width'])
-            self.say(f'Move your hand to set the width, {p["gesture"]} to lock', 2.0)
-        elif stage == 'width' and cursor is not None:
+        stage = p.setdefault('stage', 'move')
+        trail = p.setdefault('trail', [])               # recent (time, cursor, pos, width)
+        if not frame.hand_present:
+            gone = p.setdefault('gone', now)
+            p.pop('back', None)
+            if stage in ('move', 'width') and now - gone >= config.AWAY_S:   # pulled away
+                past = [e for e in trail if e[0] <= gone - config.REWIND_S] or trail[:1]
+                if past:
+                    _, was, pos, width = past[-1]
+                    if stage == 'move':
+                        p['pos'] = self.world.snap(p['kind'], was, p['width'])
+                    else:
+                        p['width'], p['pos'] = width, pos
+                p['stage'] = 'parked' if stage == 'move' else 'locked'
+                trail.clear()
+                self.say('Spot fixed: come back with one' if stage == 'move'
+                         else 'Width locked: come back with one to place', 2.0)
+            return
+        p.pop('gone', None)
+        if stage in ('parked', 'locked'):                # hand is back: wait, then one or cancel
+            if now - p.setdefault('back', now) < config.REENTRY_S:
+                return
+            if self.stable == config.PLACE_GESTURE and stage == 'locked':
+                self.finish_held(p['pos'])
+            elif self.stable == config.PLACE_GESTURE and cursor is not None:
+                p.update(stage='width', anchor=cursor[0], base=p['width'])
+                self.say('Move to set the width, pull away to lock', 2.0)
+            elif self.stable != config.NEUTRAL:
+                self.finish_held(cancel_new=True)
+                self.controller.previous = self.stable   # this gesture only cancels
+            return
+        if cursor is None:
+            return
+        if stage == 'width':
             dx = cursor[0] - p['anchor']
             if 'side' not in p and p['kind'] == 'ramp':           # ramps resize from the upright side
                 dx_side = -1 if p.get('flip') else 1
@@ -194,8 +223,9 @@ class App:
                 p['width'] = self.world.snap_width(p['kind'], p['base'] + p['side'] * dx)
                 x = p['fixed'] + p['side'] * p['width'] / 2
                 p['pos'] = self.world.snap(p['kind'], (x, p['pos'][1]), p['width'])
-        elif stage == 'ready' and self.stable == config.PLACE_GESTURE:
-            self.finish_held(p['pos'])
+        trail.append((now, cursor, p.get('pos'), p['width']))
+        while trail and trail[0][0] < now - 1.0:
+            trail.pop(0)
 
     def update_dwell(self, cursor):
         """Press an on-screen button by resting the hand cursor on it."""
@@ -219,10 +249,9 @@ class App:
         w = self.world
         if cursor is None:
             return
-        if (self.placing and self.placing.get('stage') == 'width'
-                and action == 'create_' + self.placing['kind']):
-            self.placing['stage'] = 'ready'              # shape gesture again: lock the width
-            self.say('Width locked: point to place', 1.5)
+        if (self.placing and self.placing.get('stage', 'move') != 'move'
+                and action.startswith('create_')):
+            pass                                         # after the first pull-away, shapes don't switch
         elif action == 'create_ramp':
             self.ramp_flip = not self.ramp_flip          # every new peace switches direction
             if self.placing and self.placing['kind'] == 'ramp':
@@ -369,10 +398,11 @@ class App:
         r = self.renderer
         r.draw_world(self.world, frame, self.camera_alpha)
         held = self.placing or self.carrying
-        if held is not None and cursor is not None:
+        if held is not None and (cursor is not None or held.get('pos')):   # a fixed spot shows without the hand
             stage = held.get('stage', 'move') if self.placing else None
-            hint = {'move': 'point to set the width' if held['kind'] in ('ramp', 'platform') else 'point to place',
-                    'width': f'move to resize, {held["gesture"]} to lock', 'ready': 'point to place'}.get(stage)
+            hint = {'move': 'pull your hand away to fix the spot' if held['kind'] in ('ramp', 'platform') else 'point to place',
+                    'parked': 'come back with one to set the width', 'width': 'move to resize, pull away to lock',
+                    'locked': 'come back with one to place'}.get(stage)
             pos = held.get('pos') or self.world.snap(held['kind'], (cursor[0] + held['offset'][0],
                                                                      cursor[1] + held['offset'][1]), held.get('width'))
             r.draw_ghost(held['kind'], pos, held.get('color'), hint, held.get('flip', False), held.get('width'))
