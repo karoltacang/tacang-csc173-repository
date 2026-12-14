@@ -16,7 +16,8 @@ BLOCK_SIZE = (60, 60)
 RAMP_SIZE = (240, 120)
 PLATFORM_LENGTH = 260
 PICK_RADIUS = 30
-FLOOR_CLEARANCE = {'ball': BALL_RADIUS, 'block': BLOCK_SIZE[1] / 2, 'ramp': RAMP_SIZE[1] / 2, 'platform': 8}
+FLOOR_CLEARANCE = {'ball': BALL_RADIUS, 'block': BLOCK_SIZE[1] / 2, 'ramp': RAMP_SIZE[1] / 2, 'platform': 8,
+                   'launcher': 22}
 DEFAULT_WIDTH = {'ramp': RAMP_SIZE[0], 'platform': PLATFORM_LENGTH}
 LEG_RADIUS = 3
 
@@ -173,6 +174,8 @@ class World:
     def snap(self, kind, pos, width=None, flip=False):
         """Snap a ramp or platform centre to the grid, onto the floor when close, a ramp's top
         onto a platform's end, inside the walls."""
+        if kind == 'launcher':
+            return self._snap_launcher(pos)
         if kind not in DEFAULT_WIDTH:
             return pos
         half_w, half_h = self.snap_width(kind, width) / 2, FLOOR_CLEARANCE[kind]
@@ -214,6 +217,23 @@ class World:
             match = self._nearest_socket(point, end, want, radius=1)
             if match:
                 self.joins[shape][match[1]] = self.joins[match[1]][shape] = end
+
+    def _snap_launcher(self, pos):
+        """Grid, then sit on the floor or on a platform when close, inside the walls."""
+        g, r = config.SNAP_GRID, FLOOR_CLEARANCE['launcher']
+        x, y = round(pos[0] / g) * g, round(pos[1] / g) * g
+        best, rest = config.SNAP_JOIN, None
+        if self.floor - (y + r) < config.SNAP_FLOOR:
+            best, rest = abs(self.floor - (y + r)), self.floor
+        for shape in self.joins:                          # ramps and platforms; platforms hold it
+            if self.kinds.get(shape) != 'platform' or not shape.a.x <= x <= shape.b.x:
+                continue
+            top = shape.a.y - shape.radius
+            if abs(top - (y + r)) <= best:
+                best, rest = abs(top - (y + r)), top
+        if rest is not None:
+            y = rest - r
+        return (min(max(x, r), self.width - r), min(y, self.floor - r))
 
     def _remove_sockets(self, shape):
         for cell in set(getattr(shape, 'cells', ())):
@@ -260,11 +280,19 @@ class World:
         self._remove_sockets(shape)
 
     # Build-mode move: lift an object out of the world and put it back elsewhere.
-    def pick_up(self, pos):
+    def pick_up(self, pos, launchers_only=False):
         """Remove the object nearest pos (balls, blocks, ramps, platforms).
 
         Returns a description that `put_down` uses to re-create it, or None.
         """
+        launcher = self.nearest_launcher(pos)
+        if launcher and (launcher.position - pymunk.Vec2d(*pos)).length <= 22 + PICK_RADIUS / 2:
+            self.launchers.remove(launcher)                # launchers move too (the same object comes back)
+            centre = tuple(launcher.position)
+            return dict(kind='launcher', launcher=launcher, color=None, flip=False, width=None,
+                        offset=(centre[0] - pos[0], centre[1] - pos[1]), origin=centre)
+        if launchers_only:
+            return None
         info = self.space.point_query_nearest(pos, PICK_RADIUS, pymunk.ShapeFilter())
         if info is None or info.shape not in self.kinds:
             return None
@@ -286,6 +314,10 @@ class World:
     def put_down(self, item, pos):
         """Re-create a picked-up object at pos (keeping the grab offset)."""
         x, y = pos[0] + item['offset'][0], pos[1] + item['offset'][1]
+        if item['kind'] == 'launcher':
+            item['launcher'].position = pymunk.Vec2d(*self.snap('launcher', (x, y)))
+            self.launchers.append(item['launcher'])
+            return item['launcher']
         extra = {'flip': item.get('flip', False)} if item['kind'] == 'ramp' else {}
         if item['kind'] in DEFAULT_WIDTH:
             extra['width'] = item.get('width')

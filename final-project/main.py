@@ -152,6 +152,8 @@ class App:
             self.placing = None
         if self.carrying is not None and pos is not None \
                 and self.renderer.button_at(pos, self.mode) == 'Delete':
+            if self.active_launcher is self.carrying.get('launcher'):
+                self.active_launcher = None                    # a deleted launcher can't fire
             self.carrying = None
             self.say('Deleted', 1.0)
         if self.carrying is not None:
@@ -288,7 +290,13 @@ class App:
                     item['gesture'] = self.stable
                     self.carrying = item
         elif action == 'grab' and cursor is not None:
-            w.grab(cursor)
+            if self.carrying is None and w.grabbed is None and w.shape_at(cursor) is None:
+                item = w.pick_up(cursor, launchers_only=True)   # Play: a fist on a launcher moves it
+                if item is not None:
+                    item['gesture'] = self.stable
+                    self.carrying = item
+            if self.carrying is None:
+                w.grab(cursor)
         elif action == 'select' and cursor is not None:
             w.select(cursor)
         elif self.mode == 'Launcher' and w.launchers:

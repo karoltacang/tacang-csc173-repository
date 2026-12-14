@@ -415,13 +415,15 @@ class Renderer:
 
     def draw_ghost(self, kind, pos, color=None, hint=None, flip=False, width=None):
         """Semi-transparent preview of an object that follows the hand."""
-        color = color or (STATIC_COLOR if kind in ('ramp', 'platform') else TEAL)
+        color = color or (STATIC_COLOR if kind in ('ramp', 'platform') else NAVY if kind == 'launcher' else TEAL)
         x, y = pos[0], min(pos[1], self.floor - FLOOR_CLEARANCE[kind])
         if kind == 'ball':
             shape = [(x + BALL_RADIUS * math.cos(a / 24 * math.tau), y + BALL_RADIUS * math.sin(a / 24 * math.tau))
                      for a in range(24)]
         elif kind == 'block':
             shape = rounded(rot_box(x, y, *BLOCK_SIZE, 0), 8)
+        elif kind == 'launcher':
+            shape = [(x + 22 * math.cos(a / 24 * math.tau), y + 22 * math.sin(a / 24 * math.tau)) for a in range(24)]
         elif kind == 'ramp':
             w, h = width or RAMP_SIZE[0], RAMP_SIZE[1]
             tip, bottom = x - w / 2 if flip else x + w / 2, max(y + h / 2, self.floor)
