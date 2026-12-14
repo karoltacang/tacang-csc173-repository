@@ -130,6 +130,8 @@ class App:
             self.say('Cleared', 1.0)
         elif name == 'Delete':
             self.say('Carry an object here and open your hand to delete it', 2.0)
+        elif name == 'Help':
+            self.show_help = not self.show_help
         elif name in config.MODES:
             self.set_mode(name)
 

@@ -56,6 +56,7 @@ CAMERA_ALPHA = 0.25
 
 # Window and physics.
 SCREEN_W, SCREEN_H = 1280, 720
+FLOOR_Y = SCREEN_H - 100
 FPS = 60
 GRAVITY = (0, 900)            # pixels / s^2, y grows downwards
 LAUNCH_MIN_SPEED = 300

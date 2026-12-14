@@ -6,9 +6,9 @@ import pymunk
 
 from . import config
 
-DYNAMIC_COLORS = [(231, 111, 81), (244, 162, 97), (233, 196, 106), (42, 157, 143),
-                  (38, 70, 83), (131, 56, 236), (58, 134, 255)]
-STATIC_COLOR = (120, 120, 130)
+DYNAMIC_COLORS = [(47, 65, 86), (86, 124, 141), (196, 132, 108), (221, 185, 143),
+                  (143, 176, 198)]
+STATIC_COLOR = (200, 217, 230)
 
 # Object sizes, shared with the renderer for placement previews.
 BALL_RADIUS = 22
@@ -58,7 +58,7 @@ class World:
     def _add_bounds(self):
         w, h, body = self.width, self.height, self.space.static_body
         self._bounds = set()
-        for a, b in [((0, h - 20), (w, h - 20)), ((0, 0), (0, h)), ((w, 0), (w, h))]:
+        for a, b in [((0, config.FLOOR_Y + 4), (w, config.FLOOR_Y + 4)), ((0, 0), (0, h)), ((w, 0), (w, h))]:
             seg = pymunk.Segment(body, a, b, 4)
             seg.friction, seg.elasticity = 0.9, 0.3
             self.space.add(seg)
