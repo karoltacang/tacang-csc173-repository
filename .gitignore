@@ -36,6 +36,7 @@ env/
 /final-project/results/app_logs/
 
 # Model weights and checkpoints
+*.pth
 /final-project/models/*.pth
 /final-project/models/*.pt
 /final-project/models/*.onnx
