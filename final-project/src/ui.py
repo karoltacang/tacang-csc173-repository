@@ -39,7 +39,7 @@ FONT_NAMES = 'inter,segoeui,helveticaneue,helvetica,arial,dejavusans'
 # Dock layout (screen pixels).
 DOCK_BTN = (92, 72)
 DOCK_GAP, DOCK_SPACER = 8, 24
-CAM_RECT = (16, 16, 224, 168)
+SIDE_BG = (238, 231, 226)     # sidebar background (outside the play area)
 DOCK_ITEMS = ['Build', 'Play', 'Launcher', None, 'Add', 'Clear', 'Delete', None, 'Help']
 
 HINTS = {
@@ -242,13 +242,25 @@ class Renderer:
         self._backdrop = None
         self._cam_mask = None
         self._cam_placeholder = None
-        self.floor = config.FLOOR_Y
+        self._dock_cache = {}
+        self.resize(screen)
 
-        # Dock button rectangles.
-        bw, bh = DOCK_BTN
+    def resize(self, screen):
+        """Lay out the play area, the dock under it and the sidebar for the current window size."""
+        self.screen = screen
+        self.W, self.H = screen.get_size()
+        self.play_w = self.W - config.SIDEBAR_W
+        self.floor = self.H - config.DOCK_H
+        self._backdrop_ts = None
+        self._dock_cache.clear()
+        # Dock button rectangles (buttons shrink a little if the play area is narrow).
+        n = sum(1 for name in DOCK_ITEMS if name)
+        spare = self.play_w - 48 - DOCK_SPACER * DOCK_ITEMS.count(None) - DOCK_GAP * (len(DOCK_ITEMS) - 1) - 16
+        self.bw = bw = max(64, min(DOCK_BTN[0], spare // n))
+        bh = DOCK_BTN[1]
         total = sum(DOCK_SPACER if n is None else bw for n in DOCK_ITEMS) + DOCK_GAP * (len(DOCK_ITEMS) - 1) + 16
         tray = self.H - self.floor
-        self.dock_rect = pygame.Rect((self.W - total) // 2, self.floor + (tray - bh - 16) // 2, total, bh + 16)
+        self.dock_rect = pygame.Rect((self.play_w - total) // 2, self.floor + (tray - bh - 16) // 2, total, bh + 16)
         self.buttons = {}
         x = self.dock_rect.x + 8
         for name in DOCK_ITEMS:
@@ -257,8 +269,11 @@ class Renderer:
                 continue
             self.buttons[name] = pygame.Rect(x, self.dock_rect.y + 8, bw, bh)
             x += bw + DOCK_GAP
-        self.stats_rect = pygame.Rect(self.W - 16 - 260, 16, 260, 168)
-        self.help_rect = pygame.Rect(self.W - 16 - 260, self.stats_rect.bottom + 12, 260, 0)
+        # Sidebar cards, top to bottom.
+        sx, cw = self.play_w + 14, config.SIDEBAR_W - 28
+        self.cam_rect = (sx, 14, cw, 140)
+        self.stats_rect = pygame.Rect(sx, 14 + 140 + 10, cw, 0)    # height set by draw_hud
+        self.help_rect = pygame.Rect(sx, 0, cw, 0)                  # y set after the stats card
 
     def f(self, size, bold=False):
         key = (size, bold)
@@ -296,20 +311,21 @@ class Renderer:
             m = config.CURSOR_MARGIN
             crop = img[int(m * h):int((1 - m) * h), int(m * w):int((1 - m) * w)]
             surf = pygame.surfarray.make_surface(np.ascontiguousarray(crop.swapaxes(0, 1)))
-            self._backdrop = pygame.transform.smoothscale(surf, self.screen.get_size())
+            self._backdrop = pygame.transform.smoothscale(surf, (self.play_w, self.H))
             self._backdrop_ts = frame.timestamp
         self._backdrop.set_alpha(int(255 * alpha))
         self.screen.blit(self._backdrop, (0, 0))
         if frame.landmarks:
-            pts = [(x * self.W, y * self.H) for x, y in (map_cursor(px, py) for px, py in frame.landmarks)]
+            pts = [(x * self.play_w, y * self.H) for x, y in (map_cursor(px, py) for px, py in frame.landmarks)]
             for a, b in HAND_CONNECTIONS:
                 pygame.draw.aaline(self.screen, TEAL, pts[a], pts[b])
 
     def draw_world(self, world, frame=None, camera_alpha=0.0):
         s = self.screen
         s.fill(BG)
-        pygame.draw.rect(s, GROUND, (0, self.floor, self.W, self.H - self.floor))
-        s.set_clip(pygame.Rect(0, 0, self.W, self.floor))      # the world stays above the dock
+        pygame.draw.rect(s, SIDE_BG, (self.play_w, 0, self.W - self.play_w, self.H))
+        pygame.draw.rect(s, GROUND, (0, self.floor, self.play_w, self.H - self.floor))
+        s.set_clip(pygame.Rect(0, 0, self.play_w, self.floor))      # the world stays in the play area
         self.draw_backdrop(frame, camera_alpha)
         for shape, color in world.colors.items():
             selected = shape is world.selected
@@ -420,62 +436,65 @@ class Renderer:
         return self._cam_placeholder
 
     def draw_preview(self, frame, topleft=(10, 10)):
-        """Camera card (top left) with the raw prediction on a dark pill."""
-        x, y, w, h = CAM_RECT
-        blit_card(self.screen, CAM_RECT, 14, CAM_TOP)
+        """Camera card at the top of the sidebar, with the raw prediction on a dark pill."""
+        x, y, w, h = self.cam_rect
+        blit_card(self.screen, self.cam_rect, 14, CAM_TOP)
+        sh = w * 3 // 4                      # the 4:3 preview scaled to the card width, centre crop
+        top = (sh - h) // 2
         if frame is not None and frame.preview is not None:
             img = frame.preview
             surf = pygame.surfarray.make_surface(np.ascontiguousarray(img.swapaxes(0, 1)))
-            surf = pygame.transform.smoothscale(surf, (w, h)).convert_alpha()
+            surf = pygame.transform.smoothscale(surf, (w, sh)).subsurface((0, top, w, h)).convert_alpha()
             surf.blit(self._rounded_mask(w, h, 14), (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
             self.screen.blit(surf, (x, y))
         else:
             self.screen.blit(self._placeholder(w, h), (x, y))
         if frame is not None and frame.landmarks:
-            pts = [(x + px * w, y + py * h) for px, py in frame.landmarks]
+            pts = [(x + px * w, y + py * sh - top) for px, py in frame.landmarks]
             for a, b in HAND_CONNECTIONS:
                 pygame.draw.line(self.screen, SKY, pts[a], pts[b], 2)
             for p in pts:
-                aa_circle(self.screen, WHITE, p, 2.5)
+                aa_circle(self.screen, WHITE, p, 2)
         if frame is None:
             return
-        ow, oh = w - 20, 30
-        ox, oy = x + 10, y + h - oh - 10
+        ow, oh = w - 16, 26
+        ox, oy = x + 8, y + h - oh - 8
         self.screen.blit(rrect_surface(ow, oh, oh // 2, (0, 0, 0), 120), (ox, oy))
         label = frame.raw_label if frame.hand_present else None
-        self.text(GESTURE_NAMES.get(label, label or 'No hand'), (ox + 14, oy + oh / 2), 14, WHITE, True, 'midleft')
+        self.text(GESTURE_NAMES.get(label, label or 'No hand'), (ox + 12, oy + oh / 2), 13, WHITE, True, 'midleft')
         if label:
-            self.text(f'{frame.raw_conf * 100:.0f}%', (ox + ow - 14, oy + oh / 2), 12,
+            self.text(f'{frame.raw_conf * 100:.0f}%', (ox + ow - 12, oy + oh / 2), 11,
                       mix(SKY, WHITE, 0.4), False, 'midright')
 
-    # HUD: status lines (left, under the camera) and probabilities (right) -----------------
+    # HUD: one sidebar card with the probabilities on top and the status lines under them ----
+    PROBS_H = 26 + 15 * 6 + 8
+
     def draw_hud(self, lines, topleft, panel_height=0):
-        """Status card under the camera. Same (text, colour) lines as before."""
-        x, y, w, _ = CAM_RECT
-        y += CAM_RECT[3] + 12
-        blit_card(self.screen, (x, y, w, 18 * len(lines) + 24), 14)
+        """Draws the card and the status lines; draw_probs fills the top part."""
+        r = self.stats_rect
+        r.h = self.PROBS_H + 13 * len(lines) + 12
+        blit_card(self.screen, r, 14)
         for i, (text, color) in enumerate(lines):
-            self.text(text, (x + 16, y + 12 + 18 * i), 12, color, color is INK)
+            self.text(text, (r.x + 14, r.y + self.PROBS_H + 13 * i), 11, color, color is INK)
+        self.help_rect.y = r.bottom + 10
 
     def draw_probs(self, probs, topleft, width=180):
-        """Class probabilities card, top right."""
         r = self.stats_rect
-        blit_card(self.screen, r, 14)
-        x, y = r.x + 18, r.y + 14
-        self.text('CLASS PROBABILITIES', (x, y), 10, MUTED, True)
-        y += 24
+        x, y = r.x + 14, r.y + 12
+        self.text('CLASS PROBABILITIES', (x, y), 9, MUTED, True)
+        y += 18
         probs = np.zeros(len(config.CLASSES)) if probs is None else probs
         top = int(np.argmax(probs)) if np.max(probs) > 0 else -1
-        bw = r.w - 36 - 84 - 40
+        bw = r.w - 28 - 74 - 34
         for i, (cls, p) in enumerate(zip(config.CLASSES, probs)):
             is_top = i == top
-            self.text(cls, (x, y), 12, INK if is_top else MUTED, is_top)
-            self.screen.blit(rrect_surface(bw, 6, 3, TRACK), (x + 84, y + 6))
+            self.text(cls, (x, y), 11, INK if is_top else MUTED, is_top)
+            self.screen.blit(rrect_surface(bw, 5, 2, TRACK), (x + 74, y + 6))
             fill = int(bw * float(p))
-            if fill >= 6:
-                self.screen.blit(rrect_surface(fill, 6, 3, NAVY if is_top else TEAL), (x + 84, y + 6))
-            self.text(f'{float(p) * 100:.0f}%', (r.right - 18, y), 12, INK if is_top else MUTED, is_top, 'topright')
-            y += 20
+            if fill >= 5:
+                self.screen.blit(rrect_surface(fill, 5, 2, NAVY if is_top else TEAL), (x + 74, y + 6))
+            self.text(f'{float(p) * 100:.0f}%', (r.right - 14, y), 11, INK if is_top else MUTED, is_top, 'topright')
+            y += 15
 
     # Help card -----------------------------------------------------------------------------
     def draw_help(self, mode, action_mode=None):
@@ -492,39 +511,40 @@ class Renderer:
             elif action == 'move':
                 label = 'pick up and move'
             rows.append((gesture, label.capitalize()))
-        keys = [(['1', '2', '3'], 'Mode'), (['R'], 'Flip ramp'), (['C'], 'Clear'), (['Space'], 'Pause'), (['S'], 'Stabilize'),
-                (['B'], 'Backdrop'), (['M'], 'Mark event'), (['F11'], 'Full screen')]
+        keys = [(['1-3'], 'Mode'), (['R'], 'Flip'), (['C'], 'Clear'), (['Space'], 'Pause'), (['S'], 'Stabilize'),
+                (['B'], 'Backdrop'), (['M'], 'Mark'), (['H'], 'Help'), (['F11'], 'Full screen')]
         if mode == 'Build':
-            keys.insert(1, (['T'], 'Toggle add'))
+            keys.insert(1, (['T'], 'Add'))
         r = self.help_rect
-        h = 16 + 40 + 10 + 26 * len(rows) + 10 + 20 + 26 * math.ceil(len(keys) / 2) + 22 + 12
+        h = 12 + 34 + 21 * len(rows) + 8 + 16 + 21 * math.ceil(len(keys) / 2) + 8
+        if r.y + h > self.H - 10:              # short window: leave out the shortcuts
+            keys, h = [], 12 + 34 + 21 * len(rows) + 4
         blit_card(self.screen, (r.x, r.y, r.w, h), 14)
-        x, y = r.x + 18, r.y + 16
+        x, y = r.x + 14, r.y + 12
         title = {'Build': 'Build mode', 'Build-move': 'Build mode'}.get(action_mode, f'{mode} mode')
         sub = {'Build': 'Add on: show a shape, point to place it',
-               'Build-move': 'Add off: fist moves, drop on Delete to remove'}.get(action_mode, 'Gestures in this mode')
-        self.text(title, (x, y), 16, INK, True)
-        self.text(sub, (x, y + 22), 11, MUTED)
-        y += 50
+               'Build-move': 'Add off: fist moves, drop on Delete'}.get(action_mode, 'Gestures in this mode')
+        self.text(title, (x, y), 14, INK, True)
+        self.text(sub, (x, y + 18), 10, MUTED)
+        y += 36
         for gesture, label in rows:
-            self.screen.blit(rrect_surface(58, 22, 11, TRACK), (x, y))
-            self.text(gesture, (x + 29, y + 11), 12, INK, False, 'center')
-            self.text(label, (x + 70, y + 11), 13, INK, False, 'midleft')
-            y += 26
-        y += 10
-        self.text('SHORTCUTS', (x, y), 10, MUTED, True)
-        y += 20
+            self.screen.blit(rrect_surface(52, 18, 9, TRACK), (x, y))
+            self.text(gesture, (x + 26, y + 9), 11, INK, False, 'center')
+            self.text(label, (x + 62, y + 9), 12, INK, False, 'midleft')
+            y += 21
+        y += 6
+        if keys:
+            self.text('SHORTCUTS', (x, y), 9, MUTED, True)
+        y += 16
         for i, (ks, label) in enumerate(keys):
-            kx, ky = x + (i % 2) * 118, y + (i // 2) * 26
+            kx, ky = x + (i % 2) * 122, y + (i // 2) * 21
             for k in ks:
-                img = self.f(11, True).render(k, True, INK)
-                kw = max(20, img.get_width() + 10)
-                self.screen.blit(rrect_surface(kw, 20, 6, IDLE), (kx, ky))
-                self.screen.blit(img, img.get_rect(center=(kx + kw / 2, ky + 10)))
+                img = self.f(10, True).render(k, True, INK)
+                kw = max(18, img.get_width() + 8)
+                self.screen.blit(rrect_surface(kw, 17, 5, IDLE), (kx, ky))
+                self.screen.blit(img, img.get_rect(center=(kx + kw / 2, ky + 8.5)))
                 kx += kw + 3
-            self.text(label, (kx + 4, ky + 10), 12, MUTED, False, 'midleft')
-        y += 26 * math.ceil(len(keys) / 2) + 4
-        self.text('Hold the hand on a button for 1 s to press it', (x, y), 11, MUTED)
+            self.text(label, (kx + 3, ky + 8.5), 11, MUTED, False, 'midleft')
 
     # Dock -------------------------------------------------------------------------------------
     def visible_buttons(self, mode):
@@ -550,12 +570,14 @@ class Renderer:
             return (SKY, INK) if show_help else (IDLE, INK)
         return IDLE, INK
 
-    @lru_cache(maxsize=32)
     def _dock_surface(self, mode, add_on, show_help):
+        key = (mode, add_on, show_help)
+        if key in self._dock_cache:
+            return self._dock_cache[key]
         d = self.dock_rect
         surf = pygame.Surface((d.w + 8, d.h + 8), pygame.SRCALPHA)
         surf.blit(card_surface(d.w, d.h, 22), (0, 0))
-        bw, bh = DOCK_BTN
+        bw, bh = self.bw, DOCK_BTN[1]
         for name, rect in self.buttons.items():
             fill, fg = self._button_style(name, mode, add_on, show_help)
             x, y = rect.x - d.x + 4, rect.y - d.y + 4
@@ -565,6 +587,7 @@ class Renderer:
             label = f'Add {"on" if add_on else "off"}' if name == 'Add' and mode == 'Build' else name
             img = self.f(12).render(label, True, fg)
             surf.blit(img, img.get_rect(center=(x + bw / 2, y + 56)))
+        self._dock_cache[key] = surf
         return surf
 
     def draw_buttons(self, mode, add_on=False, dwell=None):
@@ -591,11 +614,11 @@ class Renderer:
             mode = getattr(self, '_mode', None)
             key = ('Build' if self._add_on else 'Build-move') if mode == 'Build' else mode
             if key in HINTS:
-                self.pill(HINTS[key], (self.W / 2, 34), size=13, h=36, bold=False)
+                self.pill(HINTS[key], (self.play_w / 2, 34), size=13, h=36, bold=False)
             return
         layer = pygame.Surface((self.W, 60), pygame.SRCALPHA)
         target, self.screen = self.screen, layer
-        self.pill(text, (self.W / 2, 34), size=14, h=36)
+        self.pill(text, (self.play_w / 2, 34), size=14, h=36)
         self.screen = target
         layer.set_alpha(int(255 * min(1.0, alpha)))
         self.screen.blit(layer, (0, 0))

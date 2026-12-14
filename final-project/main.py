@@ -42,8 +42,9 @@ class KeyboardSource:
         probs = np.zeros(len(config.CLASSES))
         probs[config.CLASSES.index(gesture)] = 1.0
         mx, my = pygame.mouse.get_pos()
+        sw, sh = pygame.display.get_surface().get_size()
         self._frame = GestureFrame(timestamp=now, hand_present=True, probs=probs,
-                                   cursor=(mx / config.SCREEN_W, my / config.SCREEN_H), camera_fps=30)
+                                   cursor=(mx / (sw - config.SIDEBAR_W), my / sh), camera_fps=30)
         return self._frame
 
     def start(self):
@@ -57,10 +58,10 @@ class App:
     def __init__(self, args):
         pygame.init()
         pygame.display.set_caption('Physics Playground')
-        self.screen = pygame.display.set_mode((config.SCREEN_W, config.SCREEN_H), pygame.SCALED | pygame.RESIZABLE)
+        self.screen = pygame.display.set_mode((config.SCREEN_W, config.SCREEN_H), pygame.RESIZABLE)
         self.clock = pygame.time.Clock()
         self.renderer = Renderer(self.screen)
-        self.world = World()
+        self.world = World(config.SCREEN_W - config.SIDEBAR_W, config.SCREEN_H)
         self.mode = 'Build'
         self.stabilizer = Stabilizer(threshold=args.threshold, enabled=not args.no_stabilize)
         self.controller = GestureController(enabled=not args.no_stabilize)
@@ -184,7 +185,7 @@ class App:
     def cursor_px(self, frame):
         if not frame.hand_present or frame.cursor is None:
             return None
-        return (frame.cursor[0] * config.SCREEN_W, frame.cursor[1] * config.SCREEN_H)
+        return (frame.cursor[0] * self.world.width, frame.cursor[1] * self.world.height)
 
     # Actions -------------------------------------------------------------------
     def do_action(self, action, cursor):
@@ -240,11 +241,23 @@ class App:
             elif action == 'charge':
                 launcher.charge = min(1.0, launcher.charge + dt / config.CHARGE_TIME_S)
 
+    def fit_to_window(self):
+        """Resize the play area to the window; the sidebar keeps its width."""
+        w, h = pygame.display.get_surface().get_size()
+        if (w < 900 or h < 640) and not pygame.display.get_surface().get_flags() & pygame.FULLSCREEN:
+            pygame.display.set_mode((max(w, 900), max(h, 640)), pygame.RESIZABLE)
+        self.screen = pygame.display.get_surface()
+        w, h = self.screen.get_size()
+        self.renderer.resize(self.screen)
+        self.world.resize(w - config.SIDEBAR_W, h)
+
     # Main loop -----------------------------------------------------------------
     def handle_events(self):
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 return False
+            if event.type == pygame.VIDEORESIZE:
+                self.fit_to_window()
             if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
                     return False
@@ -258,7 +271,11 @@ class App:
                 elif event.key == pygame.K_h:
                     self.show_help = not self.show_help
                 elif event.key == pygame.K_F11:
-                    pygame.display.toggle_fullscreen()
+                    if pygame.display.get_surface().get_flags() & pygame.FULLSCREEN:
+                        pygame.display.set_mode((config.SCREEN_W, config.SCREEN_H), pygame.RESIZABLE)
+                    else:
+                        pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+                    self.fit_to_window()
                 elif event.key == pygame.K_s:
                     on = not self.stabilizer.enabled
                     self.stabilizer.enabled = self.controller.enabled = on

@@ -40,6 +40,7 @@ class Launcher:
 class World:
     def __init__(self, width=config.SCREEN_W, height=config.SCREEN_H):
         self.width, self.height = width, height
+        self.floor = height - config.DOCK_H
         self.space = pymunk.Space()
         self.space.gravity = config.GRAVITY
         self.space.iterations = 20
@@ -59,11 +60,31 @@ class World:
     def _add_bounds(self):
         w, h, body = self.width, self.height, self.space.static_body
         self._bounds = set()
-        for a, b in [((0, config.FLOOR_Y + 4), (w, config.FLOOR_Y + 4)), ((0, 0), (0, h)), ((w, 0), (w, h))]:
+        for a, b in [((0, self.floor + 4), (w, self.floor + 4)), ((0, 0), (0, h)), ((w, 0), (w, h))]:
             seg = pymunk.Segment(body, a, b, 4)
             seg.friction, seg.elasticity = 0.9, 0.3
             self.space.add(seg)
             self._bounds.add(seg)
+
+    def resize(self, width, height):
+        """Fit the world to a new play area; moving objects past the new edges are moved inside."""
+        self.space.remove(*self._bounds)
+        dy = height - config.DOCK_H - self.floor          # everything moves with the floor
+        self.width, self.height = width, height
+        self.floor = height - config.DOCK_H
+        self._add_bounds()
+        for shape in list(self.colors):
+            if shape.body.body_type == pymunk.Body.DYNAMIC:
+                body = shape.body
+                body.position = (min(max(body.position.x, 30), width - 30), body.position.y + dy)
+            elif shape in self.anchors:                    # ramps and platforms: re-create them
+                x, y = self.anchors[shape]
+                extra = {'flip': shape.flipped} if self.kinds[shape] == 'ramp' else {}
+                kind, color = self.kinds[shape], self.colors[shape]
+                self._remove(shape)
+                self.add(kind, (min(max(x, 30), width - 30), y + dy), color=color, count=False, **extra)
+        for launcher in self.launchers:
+            launcher.position = pymunk.Vec2d(min(launcher.position.x, width - 30), launcher.position.y + dy)
 
     def _color(self):
         return random.choice(DYNAMIC_COLORS)
@@ -114,7 +135,7 @@ class World:
 
     def add(self, kind, pos, color=None, count=True, **extra):
         """Create an object of the given kind at pos."""
-        pos = (pos[0], min(pos[1], config.FLOOR_Y - FLOOR_CLEARANCE[kind]))
+        pos = (pos[0], min(pos[1], self.floor - FLOOR_CLEARANCE[kind]))
         return getattr(self, f'add_{kind}')(pos, color=color, count=count, **extra)
 
     def _remove(self, shape):
@@ -160,7 +181,7 @@ class World:
         return self.add(item['kind'], (x, y), color=item['color'], count=False, **extra)
 
     def add_launcher(self, pos):
-        pos = (pos[0], min(pos[1], config.FLOOR_Y - 22))
+        pos = (pos[0], min(pos[1], self.floor - 22))
         launcher = Launcher(pos)
         self.launchers.append(launcher)
         return launcher

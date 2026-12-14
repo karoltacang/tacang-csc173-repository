@@ -56,7 +56,8 @@ CAMERA_ALPHA = 0.25
 
 # Window and physics.
 SCREEN_W, SCREEN_H = 1280, 720
-FLOOR_Y = SCREEN_H - 100
+DOCK_H = 100                  # height of the button dock under the play area
+SIDEBAR_W = 280               # camera, probabilities and help live in this right column
 FPS = 60
 GRAVITY = (0, 900)            # pixels / s^2, y grows downwards
 LAUNCH_MIN_SPEED = 300
