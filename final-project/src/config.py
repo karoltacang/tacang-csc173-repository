@@ -23,6 +23,7 @@ CHECKPOINTS = {
     'baseline_cnn': ('baseline_cnn', 'baseline_cnn.pth'),
     'mobilenet_scratch': ('mobilenet', 'mobilenet_scratch.pth'),
     'mobilenet_webcam': ('mobilenet', 'mobilenet_webcam.pth'),
+    'tuned_cnn_webcam': ('baseline_cnn', 'baseline_cnn_webcam.pth'),
 }
 DEFAULT_MODEL = 'mobilenet'
 
