@@ -1,1 +1,5 @@
 task,success_rate,median_time_s,mean_attempts,unintended_per_task,n
+T1 Ball on ramp,1.0,34.05,1.0,0.0,2
+T2 Stack,1.0,51.699999999999996,1.0,2.0,2
+T3 Move object,1.0,98.9,1.5,0.5,2
+T4 Hit target,1.0,43.4,1.0,0.0,2
