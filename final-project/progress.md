@@ -1,6 +1,6 @@
 # CSC173 Deep Computer Vision Project Progress Report
 **Student:** Karol Maeve L. Tacang, 2023-0107  
-**Date:** December 15, 2026  
+**Date:** December 17, 2026  
 **Repository:** [https://github.com/karoltacang/tacang-csc173-repository](https://github.com/karoltacang/tacang-csc173-repository) (`final-project/`)
 
 ## Current Status
@@ -87,13 +87,24 @@ The proposal target was 0.80 accuracy and macro F1 on webcam data. No model reac
 | Short-budget tuning would discard the best configuration |  Addressed | Compared 15 and 30 epochs from shared histories rather than using early elimination |
 | Unstable CNN validation curve (F1 0.51 → 0.73 → 0.60 between epochs 44 and 46) |  Checked | Held-out test score reported alongside validation (Notebook 04); validation 0.730 vs test 0.715 macro F1, gap 0.015 |
 | Pretraining and architecture confounded in the MobileNet vs CNN comparison |  Addressed | Trained MobileNetV3-Small from scratch with identical settings (Notebook 02b) |
-| Dataset fingerprint depends on line endings (CRLF on Windows vs LF on Linux/macOS) |  Fixed in Notebook 04/05 | Fingerprint check accepts both forms |
 | Accidental actions from frame-to-frame flicker |  Implemented | Confidence rejection, 5-frame smoothing, 4-frame hold and cooldowns; evaluated by replaying logs |
 
-## 4. Response to Feedback
-- None
+## 4. Changes from the proposal
+| Proposal | What was done | Why |
+|---|---|---|
+| HaGRID sample `hagrid-sample-250k-384p` | `hagrid-sample-120k-384p` | Insufficient storage |
+| Custom CNN vs. fine-tuned MobileNetV3-Small | Added a 9-configuration CNN grid search and a MobileNetV3-Small trained from scratch | To separate the effect of architecture from the effect of ImageNet pretraining |
+| 5 webcam participants, 20 crops per gesture (600 total) | 4 participants, 5,360 crops (200–250 per gesture) | Only four people were able to provide hand gesture crops which were taken from video frames, so there are more of them, but they are correlated |
+| Per-lighting results | Lighting not recorded brightness measured from the images instead | Lighting not recorded so it could not be analysed. Image brightness was measured instead. |
+| Webcam set for evaluation only | Added leave-one-participant-out fine-tuning (CNN and MobileNetV3-Small) | Zero-shot webcam F1 (0.751) missed the 0.80 target |
+| Scripted task-completion study | Not run | Only the author was available |
+| Property sliders (stretch goal) | Not built | Dropped due to time |
+| Gesture mapping table | Launcher: fist aims and `one` charges/tilts (swapped); Build adds an Add on/off toggle and pull-away placement for ramps and platforms | Charging with a held fist was hard to control and aim |
 
-## 5. Next Steps (Before Final Submission)
+## 5. Response to Feedback
+- No feedback was received
+
+## 6. Next Steps (Before Final Submission)
 - [x] Train MobileNetV3-Small from scratch (Notebook 02b), 
 - [x] Run Notebook 04 on the held-out test split, 
 - [x] Test the application with the webcam and tune the confidence threshold if needed (thresholds 0.50, 0.70 and 0.85 compared by log replay; 0.70 kept)
